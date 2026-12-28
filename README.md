@@ -32,6 +32,37 @@ As of 2026-12-17 our Spark serves `VARIANT=E32` with MTP 3 (`MTP_TOKENS=3`) at 1
 
 **Concurrency benchmark (E32, MTP 3, 1 to 16 users):** 72 tok/s per user with 1 user. Combined throughput is 60, 89, 126, 168 and 220 tok/s at 1, 2, 4, 8 and 16 users. The 1M needle passes at 1,048,085 prompt tokens. Full results: [`results/concurrency/README.md`](results/concurrency/README.md).
 
+## New (2026-12-28): the faster path, spark.cu + EAGLE-3
+
+[spark.cu](https://github.com/andginja/spark.cu) by André Ginja (MIT) is a from-scratch CUDA engine for this model on the Spark, with an [EAGLE-3 drafter](https://huggingface.co/andginja/Mistral-5-Nano-95B-A7B-EAGLE3-3Tap). It is now what our Spark serves. The engine and drafter are the author's work; this repo only adds start scripts and measurements.
+
+| Same Spark, same model, same prompts | vLLM + MTP | spark.cu + EAGLE-3 |
+|---|---|---|
+| Decode, 1 user (tok/s) | 69.2 | **126.7** |
+| Throughput, 4 users (tok/s) | 123.5 | **173.4** |
+| Throughput, 8 users (tok/s) | 163.1 | **213.9** |
+| TTFT, 1 / 8 users (s) | 0.37 / 0.67 | **0.20 / 0.29** |
+| Cold prefill, 32K / 131K (tok/s) | 3,209 / 2,853 | **8,980 / 8,393** |
+| KV pool (tokens) | 5,075,656 | **6,291,456** (filled and checked) |
+
+Both columns were measured on the same day, on the same Derisked fine-tune with the same 30 prompts, so they differ slightly from the stock-weight numbers above. Full tables, charts and method: [`results/sparkcu/README.md`](results/sparkcu/README.md).
+
+```bash
+./scripts/stop.sh                                   # the GPU must be free
+./scripts/sparkcu/install.sh                        # builds the pinned commit, downloads the drafter
+MODEL_DIR=~/models/NemoChonk-Nano-95B-A7B-Preview ./scripts/sparkcu/start.sh
+./scripts/sparkcu/stop.sh
+```
+
+What you give up compared with the vLLM recipe:
+
+- We run it at 8 requests at once, vLLM at 16. For more users than that, stay on vLLM.
+- `presence_penalty`, `frequency_penalty`, `n`, `logit_bias`, chat `logprobs` and `json_object` are accepted and ignored. `tool_choice` and `json_schema` are only prompted, not enforced.
+- Pictures must be sent as base64; links are not fetched.
+- Answers stop at 4,096 tokens unless you send `max_tokens`, and thinking is cut at a budget (`EXTRA=--no-think-guard` turns that off).
+- KV memory is taken as chats fill it, not up front. `start.sh` runs a small guard that kills the server if free memory gets under `GUARD_MIN` GiB.
+- The port has no login.
+
 ## 1. The model
 
 - **Mistral 5 Nano Preview** (NemoChonk family), jointly pretrained by Mistral and NVIDIA, released 2026-12-17 (model card changelog). 95.2B total parameters, 6.7B active. 1,048,576-token context. Text and image in, text out. Tool calling. Reasoning effort `low`, `high` or `max`.
@@ -214,6 +245,7 @@ scripts/install.sh                      fork + patches + container + venv
 scripts/start.sh, serve.sh              main launcher (VARIANT=E32 default; VARIANT=E|B|A|S2|stock selectable)
 scripts/start_fp8.sh                    backwards-compatible wrapper (defaults VARIANT=E32, forwards to start.sh)
 scripts/stop.sh
+scripts/sparkcu/                        install, start, stop and memory guard for spark.cu + EAGLE-3
 scripts/constraints.txt                 pins the image's torch / FlashInfer / CUDA packages for pip
 scripts/weights.sha256                  sha256 of the 4 weight shards and tekken.json (match Hugging Face)
 eval/                                   test harness (section 5)
@@ -225,6 +257,7 @@ Paths and ports in the logs were made generic (`$NEMO_HOME`, `$PORT`). The per-p
 
 ## Credits
 
+- [André Ginja](https://github.com/andginja) for [spark.cu](https://github.com/andginja/spark.cu) (MIT) and its EAGLE-3 drafter.
 - [Mistral AI](https://mistral.ai) for Mistral 5 Nano and the [NemoChonk vLLM fork](https://github.com/mistral/Mistral5-NemoChonk-Preview) (Apache-2.0); NVIDIA, Mistral's pretraining partner on this model.
 - The [vLLM](https://github.com/vllm-project/vllm) project (Apache-2.0) and the vllm-omni nightly image.
 - [FlashInfer](https://github.com/flashinfer-ai/flashinfer) (CUTLASS and b12x MXFP8 GEMMs), Humming kernels (SM12x MXFP4 MoE, INT4 asym, and MXFP8), [flash-linear-attention](https://github.com/fla-org/flash-linear-attention) (GDP recurrence), [Triton](https://github.com/triton-lang/triton).

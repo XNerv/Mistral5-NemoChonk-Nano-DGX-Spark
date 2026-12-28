@@ -12,6 +12,9 @@ License, Version 2.0. The patches contain short excerpts of that code as diff co
 vLLM source files are included here; the install script clones the fork from its own repository.
 The changes these patches make are listed in patches/README.md.
 
+scripts/sparkcu/ contains start scripts only. They clone and build spark.cu (https://github.com/andginja/spark.cu, MIT License,
+by André Ginja) and download its EAGLE-3 drafter from their own pages; neither is included here.
+
 This repository contains no model weights. Mistral 5 Nano is released by Mistral under the
 Mistral 5 Ecosystem Open-Weight License, which governs any use of the weights; see MODEL_LICENSE.md.
 
