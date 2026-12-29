@@ -64,3 +64,11 @@ Both tests ran with nothing else on the Spark. If another model shares the box, 
 ## How it was run
 
 `scripts/bench_sweep.py` and `scripts/longctx.py` are the ones from `results/concurrency/`, patched to read spark.cu's metric names and `/tokenize` format and to add the unique first line. `scripts/kvfill.py` fills the pool with N long chats at once, each with its own hidden code. `scripts/make_compare.py` draws the charts, `compare.json` has the numbers behind them.
+
+## v12 stock upgrade (not benchmarked here)
+
+The tables above are historical measurements from the previous pinned engine and the Derisked
+fine-tune. They are not v12 stock results. The installer now defaults to spark.cu `v12.0.0` with
+DFlash2 v12 for the official stock checkpoint and applies the sparkDash aliases patch. Run the
+API, memory, metrics and A/B validation steps on the Spark before publishing new numbers; see
+`scripts/sparkcu/patches/README.md` for the aliases and validation notes.

@@ -41,7 +41,7 @@ def count(text):
     return post("/tokenize", {"model": a.model, "messages": [{"role": "user", "content": text}]})["count"]
 def metric(name):
     txt = urllib.request.urlopen(BASE + "/metrics", timeout=10).read().decode()
-    m = re.search(r"^" + re.escape(name) + r"\{[^}]*\}\s+([-0-9.eE+]+)$", txt, re.M); return float(m.group(1)) if m else None
+    m = re.search(r"^" + re.escape(name) + r"(?:\{[^}]*\})?\s+([-0-9.eE+]+)$", txt, re.M); return float(m.group(1)) if m else None
 
 class RamWatch(threading.Thread):
     """reads `free -m` available (MiB) every 2 s (locally or via one ssh session); calls on_low() once if under the floor"""

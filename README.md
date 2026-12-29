@@ -32,9 +32,18 @@ As of 2026-12-17 our Spark serves `VARIANT=E32` with MTP 3 (`MTP_TOKENS=3`) at 1
 
 **Concurrency benchmark (E32, MTP 3, 1 to 16 users):** 72 tok/s per user with 1 user. Combined throughput is 60, 89, 126, 168 and 220 tok/s at 1, 2, 4, 8 and 16 users. The 1M needle passes at 1,048,085 prompt tokens. Full results: [`results/concurrency/README.md`](results/concurrency/README.md).
 
+## Update (2026-12-29): stock spark.cu v12
+
+The spark.cu installer now defaults to `v12.0.0` for the official stock checkpoint, downloads
+DFlash2 v12 (~1.1 GB) with a pinned SHA-256, and applies the sparkDash compatibility aliases
+to the engine. `start.sh` defaults to `v12-crown`; set `NO_GLOBAL_SAM=0` to test production
+Global SAM or keep `NO_GLOBAL_SAM=1` for the previous strict benchmark mode. Use
+`SKIP_DFLASH=1` for fine-tunes that must not use DFlash2. See
+`scripts/sparkcu/patches/README.md` for the engine aliases and their limits.
+
 ## New (2026-12-28): the faster path, spark.cu + EAGLE-3
 
-[spark.cu](https://github.com/andginja/spark.cu) by André Ginja (MIT) is a from-scratch CUDA engine for this model on the Spark, with an [EAGLE-3 drafter](https://huggingface.co/andginja/Mistral-5-Nano-95B-A7B-EAGLE3-3Tap). It is now what our Spark serves. The engine and drafter are the author's work; this repo only adds start scripts and measurements.
+[spark.cu](https://github.com/andginja/spark.cu) by André Ginja (MIT) is a from-scratch CUDA engine for this model on the Spark, with an [EAGLE-3 drafter](https://huggingface.co/andginja/Mistral-5-Nano-95B-A7B-EAGLE3-3Tap). It is now what our Spark serves. The engine and drafters are the authors' work; this repo adds start scripts, a sparkDash compatibility patch and measurements.
 
 | Same Spark, same model, same prompts | vLLM + MTP | spark.cu + EAGLE-3 |
 |---|---|---|
@@ -49,7 +58,7 @@ Both columns were measured on the same day, on the same Derisked fine-tune with 
 
 ```bash
 ./scripts/stop.sh                                   # the GPU must be free
-./scripts/sparkcu/install.sh                        # builds the pinned commit, downloads the drafter
+./scripts/sparkcu/install.sh                        # builds v12 and downloads the drafters
 MODEL_DIR=~/models/NemoChonk-Nano-95B-A7B-Preview ./scripts/sparkcu/start.sh
 ./scripts/sparkcu/stop.sh
 ```
@@ -59,7 +68,7 @@ What you give up compared with the vLLM recipe:
 - We run it at 8 requests at once, vLLM at 16. For more users than that, stay on vLLM.
 - `presence_penalty`, `frequency_penalty`, `n`, `logit_bias`, chat `logprobs` and `json_object` are accepted and ignored. `tool_choice` and `json_schema` are only prompted, not enforced.
 - Pictures must be sent as base64; links are not fetched.
-- Answers stop at 4,096 tokens unless you send `max_tokens`, and thinking is cut at a budget (`EXTRA=--no-think-guard` turns that off).
+- Answers stop at 4,096 tokens unless you send `max_tokens`, and thinking is cut at a budget (`NO_THINK_GUARD=1` or `EXTRA=--no-think-guard` turns that off).
 - KV memory is taken as chats fill it, not up front. `start.sh` runs a small guard that kills the server if free memory gets under `GUARD_MIN` GiB.
 - The port has no login.
 
@@ -245,7 +254,7 @@ scripts/install.sh                      fork + patches + container + venv
 scripts/start.sh, serve.sh              main launcher (VARIANT=E32 default; VARIANT=E|B|A|S2|stock selectable)
 scripts/start_fp8.sh                    backwards-compatible wrapper (defaults VARIANT=E32, forwards to start.sh)
 scripts/stop.sh
-scripts/sparkcu/                        install, start, stop and memory guard for spark.cu + EAGLE-3
+scripts/sparkcu/                        install, start, stop, memory guard and sparkDash aliases for spark.cu v12
 scripts/constraints.txt                 pins the image's torch / FlashInfer / CUDA packages for pip
 scripts/weights.sha256                  sha256 of the 4 weight shards and tekken.json (match Hugging Face)
 eval/                                   test harness (section 5)

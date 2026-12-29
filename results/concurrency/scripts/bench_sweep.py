@@ -272,28 +272,52 @@ ORDER = [by[c][k] for k in range(max(len(v) for v in by.values())) for c in CATS
 
 # ------------------------------------------------------------------ /metrics
 MET = a.base.rstrip("/") + "/metrics"
+SPARKCU = {
+    "spark_cu_active_requests": "vllm:num_requests_running",
+    "spark_cu_waiting_requests": "vllm:num_requests_waiting",
+    "spark_cu_completion_tokens_total": "vllm:generation_tokens_total",
+    "spark_cu_cached_prefix_tokens_total": "vllm:prefix_cache_hits_total",
+    "spark_cu_mtp_accepted_total": "vllm:spec_decode_num_accepted_tokens_total",
+    "spark_cu_mtp_proposed_total": "vllm:spec_decode_num_draft_tokens_total",
+    "spark_cu_kv_pool_used_tokens": "kv_used", "spark_cu_kv_pool_total_tokens": "kv_total",
+    "kv_pool_used_tokens": "kv_used", "kv_pool_total_tokens": "kv_total",
+}
 def scrape():
     txt = urllib.request.urlopen(MET, timeout=10).read().decode()
-    d = {}
+    d, native = {}, {}
     for line in txt.splitlines():
-        if line.startswith("#") or not line.startswith("vllm:"): continue
-        m = re.match(r"^(vllm:[a-zA-Z_:]+)(\{[^}]*\})?\s+([-0-9.eE+naNinf]+)$", line)
+        if line.startswith("#"): continue
+        m = re.match(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{[^}]*\})?\s+([-0-9.eE+naNinf]+)$", line)
         if not m: continue
         name, labels, val = m.group(1), m.group(2) or "", float(m.group(3))
-        if name.endswith("_created"): continue
+        if name in SPARKCU:
+            key = SPARKCU[name]
+            native[key] = native.get(key, 0.0) + val
+            continue
+        if not name.startswith("vllm:") or name.endswith("_created") or name.endswith("_bucket"): continue
         pos = re.search(r'position="(\d+)"', labels)
         key = name + (f"[{pos.group(1)}]" if pos else "")
+        src = re.search(r'source="(\w+)"', labels)
+        if src: key += f"[source={src.group(1)}]"
         if 'finished_reason=' in labels: key += "[" + re.search(r'finished_reason="(\w+)"', labels).group(1) + "]"
-        if name.endswith("_bucket"): continue
         d[key] = d.get(key, 0.0) + val
+    for k, v in native.items(): d.setdefault(k, v)
+    if d.get("kv_total") and "kv_used" in d: d["vllm:kv_cache_usage_perc"] = d["kv_used"] / d["kv_total"]
     return d
+def _delta(d0, d1, *names):
+    for name in names:
+        if name in d0 or name in d1: return d1.get(name, 0.0) - d0.get(name, 0.0), True
+    return 0.0, False
 def mtp(d0, d1):
-    dr = d1.get("vllm:spec_decode_num_drafts_total", 0) - d0.get("vllm:spec_decode_num_drafts_total", 0)
-    dt = d1.get("vllm:spec_decode_num_draft_tokens_total", 0) - d0.get("vllm:spec_decode_num_draft_tokens_total", 0)
-    ac = d1.get("vllm:spec_decode_num_accepted_tokens_total", 0) - d0.get("vllm:spec_decode_num_accepted_tokens_total", 0)
-    pp = [round((d1.get(f"vllm:spec_decode_num_accepted_tokens_per_pos_total[{k}]", 0) - d0.get(f"vllm:spec_decode_num_accepted_tokens_per_pos_total[{k}]", 0)) / dr, 3) if dr else None for k in range(3)]
-    return {"drafts": int(dr), "draft_tokens": int(dt), "accepted_tokens": int(ac), "draft_acceptance_rate": round(ac / dt, 3) if dt else None,
-            "mean_acceptance_length": round(1 + ac / dr, 3) if dr else None, "per_position_acceptance": pp}
+    dr, has_dr = _delta(d0, d1, "vllm:spec_decode_num_drafts_total")
+    dt, has_dt = _delta(d0, d1, "vllm:spec_decode_num_draft_tokens_total", "spark_cu_mtp_proposed_total")
+    ac, has_ac = _delta(d0, d1, "vllm:spec_decode_num_accepted_tokens_total", "spark_cu_mtp_accepted_total")
+    pp = [round((d1.get(f"vllm:spec_decode_num_accepted_tokens_per_pos_total[{k}]", 0) - d0.get(f"vllm:spec_decode_num_accepted_tokens_per_pos_total[{k}]", 0)) / dr, 3) if has_dr and dr else None for k in range(3)]
+    rate = ac / dt if has_dt and dt else d1.get("vllm:spec_decode_draft_acceptance_rate")
+    return {"drafts": int(dr) if has_dr else None, "draft_tokens": int(dt) if has_dt else 0,
+            "accepted_tokens": int(ac) if has_ac else 0,
+            "draft_acceptance_rate": round(rate, 3) if isinstance(rate, (int, float)) else None,
+            "mean_acceptance_length": round(1 + ac / dr, 3) if has_dr and dr else None, "per_position_acceptance": pp}
 class Sampler(threading.Thread):
     def __init__(s): super().__init__(daemon=True); s.stop = False; s.rows = []
     def run(s):
@@ -386,7 +410,7 @@ def run_level(C):
         ov = max(0.0, min(hi, r["t_end"]) - max(lo, r["t_first"]))
         return r["completion_tokens"] * ov / (r["t_end"] - r["t_first"])
     steady_tok = sum(in_window(r, w0, w1) for r in ok)
-    gen_delta = post.get("vllm:generation_tokens_total", 0) - pre.get("vllm:generation_tokens_total", 0)
+    gen_delta = _delta(pre, post, "vllm:generation_tokens_total", "spark_cu_completion_tokens_total")[0]
     rows = smp.rows
     run_vals = [x[1] for x in rows if t0 + 2 <= x[0] <= w1]
     summary = {}
@@ -412,7 +436,7 @@ def run_level(C):
            "mtp": mtp(pre, post), "running_before": pre_running, "waited_for_idle_s": round(waited, 1),
            "running_in_steady_window": {"mean": round(statistics.mean(run_vals), 2) if run_vals else None, "min": min(run_vals) if run_vals else None, "max": max(run_vals) if run_vals else None},
            "max_waiting": max([x[2] for x in rows], default=None), "kv_usage_max": max([x[3] for x in rows], default=None),
-           "prefix_cache_hits_delta": post.get("vllm:prefix_cache_hits_total", 0) - pre.get("vllm:prefix_cache_hits_total", 0),
+           "prefix_cache_hits_delta": _delta(pre, post, "vllm:prefix_cache_hits_total", "vllm:prompt_tokens_cached_total", "spark_cu_cached_prefix_tokens_total")[0],
            "summary": summary, "sampler": rows, "items": results}
     path = os.path.join(a.out, f"sweep_{a.tag}_c{C}.json"); json.dump(out, open(path, "w"), indent=1)
     print(f"== C{C} done in {t1 - t0:.0f}s: agg {out['agg_tok_s_wall']} tok/s (steady {out['agg_tok_s_steady']}), per-stream med {out['per_stream_decode_med_tok_s']} tok/s, "

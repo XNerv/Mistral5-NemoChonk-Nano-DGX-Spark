@@ -1,0 +1,304 @@
+diff --git a/src/http_server.cpp b/src/http_server.cpp
+index f0e8176..d37c878 100644
+--- a/src/http_server.cpp
++++ b/src/http_server.cpp
+@@ -1089,6 +1089,9 @@ void HttpServer::dispatch_generation(int fd,
+     // assigning ttft/e2e inside the emit wrapper would be lost on that path.
+     const auto t0 = std::chrono::steady_clock::now();
+     bool first_token = true;
++    bool has_last_token = false;
++    std::chrono::steady_clock::time_point last_token_time{};
++    std::vector<double> inter_token_latency_ms;
+     double ttft_ms = -1.0;
+     ClientAliveFn is_alive = [this, fd]() -> bool {
+         return running_.load(std::memory_order_relaxed) && !is_client_disconnected(fd);
+@@ -1101,11 +1104,17 @@ void HttpServer::dispatch_generation(int fd,
+     }
+     TokenEmitFn timed_emit = [&](int32_t id) -> bool {
+         if (!is_alive()) return false;
++        const auto now = std::chrono::steady_clock::now();
+         if (first_token) {
+             first_token = false;
+             ttft_ms = static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
+-                                              std::chrono::steady_clock::now() - t0).count()) / 1000.0;
++                                              now - t0).count()) / 1000.0;
++        } else if (has_last_token) {
++            inter_token_latency_ms.push_back(static_cast<double>(
++                std::chrono::duration_cast<std::chrono::microseconds>(now - last_token_time).count()) / 1000.0);
+         }
++        last_token_time = now;
++        has_last_token = true;
+         if (!emit_token(id)) return false;
+         return is_alive();
+     };
+@@ -1122,6 +1131,7 @@ void HttpServer::dispatch_generation(int fd,
+     stats.e2e_ms = static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                          std::chrono::steady_clock::now() - t0).count()) / 1000.0;
+     if (!first_token) stats.ttft_ms = ttft_ms;
++    stats.inter_token_latency_ms = std::move(inter_token_latency_ms);
+ }
+ 
+ bool HttpServer::dispatch_prompt_logprobs(int fd,
+@@ -1177,6 +1187,8 @@ void HttpServer::init_histograms() {
+     decode_seconds_.reset(lat);
+     request_prompt_tokens_.reset(toks);
+     request_generation_tokens_.reset(toks);
++    request_tpot_seconds_.reset(lat);
++    inter_token_latency_seconds_.reset(lat);
+ }
+ 
+ void HttpServer::record_metrics(const GenerationStats& st, const std::string& request_id) {
+@@ -1237,6 +1249,14 @@ void HttpServer::record_metrics(const GenerationStats& st, const std::string& re
+     if (st.queue_ms >= 0.0) queue_seconds_.observe(st.queue_ms / 1000.0);
+     if (prompt > 0) request_prompt_tokens_.observe(static_cast<double>(prompt));
+     if (completion > 0) request_generation_tokens_.observe(static_cast<double>(completion));
++    if (ok && decode_ms > 0.0 && completion > 0) {
++        request_tpot_seconds_.observe((decode_ms / static_cast<double>(completion)) / 1000.0);
++    }
++    if (ok) {
++        for (double ms : st.inter_token_latency_ms) {
++            if (std::isfinite(ms) && ms >= 0.0) inter_token_latency_seconds_.observe(ms / 1000.0);
++        }
++    }
+ }
+ 
+ MetricsSnapshot HttpServer::metrics_snapshot() const {
+@@ -1272,6 +1292,8 @@ MetricsSnapshot HttpServer::metrics_snapshot() const {
+         s.decode_seconds = decode_seconds_;
+         s.request_prompt_tokens = request_prompt_tokens_;
+         s.request_generation_tokens = request_generation_tokens_;
++        s.request_tpot_seconds = request_tpot_seconds_;
++        s.inter_token_latency_seconds = inter_token_latency_seconds_;
+     }
+     // Decode averages use completed requests only. Live counters already include
+     // those requests, so replace the fallback instead of adding to it.
+@@ -1285,6 +1307,7 @@ MetricsSnapshot HttpServer::metrics_snapshot() const {
+         KvPoolMetrics km = kv_metrics_fn_();
+         s.kv_pool_used_tokens = km.kv_pool_used_tokens;
+         s.kv_pool_total_tokens = km.kv_pool_total_tokens;
++        s.kv_cache_memory_bytes = km.kv_cache_memory_bytes;
+         s.prefix_cache_entries = km.prefix_cache_entries;
+     }
+     return s;
+@@ -1487,6 +1510,8 @@ void HttpServer::handle_metrics(int fd, bool want_json) {
+     while (!ns.empty() && ns.back() == '_') ns.pop_back();
+     if (ns.empty() || (ns[0] >= '0' && ns[0] <= '9')) ns = "spark_cu";
+     const std::string model_label = prom_escape_label(cfg_.model_id);
++    const uint64_t cached_prompt_tokens = std::min(m.total_prompt_tokens, m.total_cached_prefix_tokens);
++    const uint64_t computed_prompt_tokens = m.total_prompt_tokens - cached_prompt_tokens;
+     // When the configured namespace is itself "vllm", spark metrics carry the
+     // vllm_ prefix (vllm_waiting_requests, ...). The five vllm:* aliases and
+     // two legacy bare aliases report the same values under distinct names;
+@@ -1509,6 +1534,10 @@ void HttpServer::handle_metrics(int fd, bool want_json) {
+             // Unlabelled only: emitting a labelled duplicate would double-count
+             // in sum() queries. SparkDash scrapes this bare form.
+             << "vllm:num_requests_waiting " << m.waiting_requests << "\n";
++        // spark.cu does not preempt requests; prefix eviction is not request preemption.
++        oss << "# HELP vllm:num_preemptions_total Number of preempted requests\n"
++            << "# TYPE vllm:num_preemptions_total counter\n"
++            << "vllm:num_preemptions_total 0\n";
+     }
+     oss << "# HELP " << ns << "_requests_total Total recorded requests (including errors)\n"
+         << "# TYPE " << ns << "_requests_total counter\n"
+@@ -1520,11 +1549,25 @@ void HttpServer::handle_metrics(int fd, bool want_json) {
+         oss << "# HELP vllm:prompt_tokens_total Total prompt tokens processed\n"
+             << "# TYPE vllm:prompt_tokens_total counter\n"
+             << "vllm:prompt_tokens_total " << m.total_prompt_tokens << "\n";
++        oss << "# HELP vllm:prompt_tokens_by_source_total Prompt tokens by cache source\n"
++            << "# TYPE vllm:prompt_tokens_by_source_total counter\n"
++            << "vllm:prompt_tokens_by_source_total{source=\"local_compute\"} " << computed_prompt_tokens << "\n"
++            << "vllm:prompt_tokens_by_source_total{source=\"local_cache_hit\"} " << cached_prompt_tokens << "\n"
++            << "vllm:prompt_tokens_by_source_total{source=\"external_kv_transfer\"} 0\n";
+     }
+     oss << "# HELP vllm:prompt_tokens_cached_total Total prompt tokens served from prefix cache\n"
+         << "# TYPE vllm:prompt_tokens_cached_total counter\n"
+-        << "vllm:prompt_tokens_cached_total " << m.total_cached_prefix_tokens << "\n"
+-        << "# HELP vllm:request_prefill_time_seconds Cumulative timed prefill duration in seconds\n"
++        << "vllm:prompt_tokens_cached_total " << m.total_cached_prefix_tokens << "\n";
++    if (!suppress_vllm_aliases) {
++        // vLLM prefix-cache counters are token-granular, matching spark.cu's counters.
++        oss << "# HELP vllm:prefix_cache_hits_total Total prompt tokens served from prefix cache\n"
++            << "# TYPE vllm:prefix_cache_hits_total counter\n"
++            << "vllm:prefix_cache_hits_total " << cached_prompt_tokens << "\n"
++            << "# HELP vllm:prefix_cache_queries_total Total prompt tokens processed\n"
++            << "# TYPE vllm:prefix_cache_queries_total counter\n"
++            << "vllm:prefix_cache_queries_total " << m.total_prompt_tokens << "\n";
++    }
++    oss << "# HELP vllm:request_prefill_time_seconds Cumulative timed prefill duration in seconds\n"
+         << "# TYPE vllm:request_prefill_time_seconds summary\n"
+         << "vllm:request_prefill_time_seconds_count " << m.timed_prefills << "\n"
+         << "vllm:request_prefill_time_seconds_sum " << m.total_prefill_ms / 1000.0 << "\n"
+@@ -1564,8 +1607,16 @@ void HttpServer::handle_metrics(int fd, bool want_json) {
+         << ns << "_mtp_accepted_total " << m.total_mtp_accepted << "\n"
+         << "# HELP " << ns << "_mtp_proposed_total Total MTP draft tokens proposed\n"
+         << "# TYPE " << ns << "_mtp_proposed_total counter\n"
+-        << ns << "_mtp_proposed_total " << m.total_mtp_proposed << "\n"
+-        << "# HELP " << ns << "_cached_prefix_tokens_total Total prompt tokens served from prefix cache\n"
++        << ns << "_mtp_proposed_total " << m.total_mtp_proposed << "\n";
++    if (!suppress_vllm_aliases) {
++        oss << "# HELP vllm:spec_decode_num_accepted_tokens_total Total accepted speculative tokens\n"
++            << "# TYPE vllm:spec_decode_num_accepted_tokens_total counter\n"
++            << "vllm:spec_decode_num_accepted_tokens_total " << m.total_mtp_accepted << "\n"
++            << "# HELP vllm:spec_decode_num_draft_tokens_total Total proposed speculative tokens\n"
++            << "# TYPE vllm:spec_decode_num_draft_tokens_total counter\n"
++            << "vllm:spec_decode_num_draft_tokens_total " << m.total_mtp_proposed << "\n";
++    }
++    oss << "# HELP " << ns << "_cached_prefix_tokens_total Total prompt tokens served from prefix cache\n"
+         << "# TYPE " << ns << "_cached_prefix_tokens_total counter\n"
+         << ns << "_cached_prefix_tokens_total " << m.total_cached_prefix_tokens << "\n"
+         << "# HELP " << ns << "_kv_pool_used_tokens Current paged KV pool tokens in use (active slots + prefix snapshots)\n"
+@@ -1580,8 +1631,14 @@ void HttpServer::handle_metrics(int fd, bool want_json) {
+         << ns << "_kv_pool_total_tokens " << m.kv_pool_total_tokens << "\n"
+         << "# HELP " << ns << "_prefix_cache_entries Number of active radix/GDP prefix cache snapshots\n"
+         << "# TYPE " << ns << "_prefix_cache_entries gauge\n"
+-        << ns << "_prefix_cache_entries " << m.prefix_cache_entries << "\n"
+-        << "# HELP " << ns << "_uptime_seconds Server uptime in seconds\n"
++        << ns << "_prefix_cache_entries " << m.prefix_cache_entries << "\n";
++    if (!suppress_vllm_aliases) {
++        oss << "# HELP vllm:cache_config_info KV cache pool configuration\n"
++            << "# TYPE vllm:cache_config_info gauge\n"
++            << "vllm:cache_config_info{kv_cache_size_tokens=\"" << m.kv_pool_total_tokens
++            << "\",kv_cache_memory_bytes=\"" << m.kv_cache_memory_bytes << "\"} 1\n";
++    }
++    oss << "# HELP " << ns << "_uptime_seconds Server uptime in seconds\n"
+         << "# TYPE " << ns << "_uptime_seconds gauge\n"
+         << ns << "_uptime_seconds " << m.uptime_seconds << "\n";
+     if (!suppress_vllm_aliases) {
+@@ -1600,6 +1657,10 @@ void HttpServer::handle_metrics(int fd, bool want_json) {
+         << "# TYPE vllm:kv_cache_usage_perc gauge\n"
+         << "vllm:kv_cache_usage_perc{model_name=\"" << model_label << "\"} "
+         << (m.kv_pool_total_tokens > 0 ? static_cast<double>(m.kv_pool_used_tokens) / m.kv_pool_total_tokens : 0.0) << "\n"
++        << "# HELP vllm:gpu_cache_usage_perc Legacy KV cache usage fraction\n"
++        << "# TYPE vllm:gpu_cache_usage_perc gauge\n"
++        << "vllm:gpu_cache_usage_perc{model_name=\"" << model_label << "\"} "
++        << (m.kv_pool_total_tokens > 0 ? static_cast<double>(m.kv_pool_used_tokens) / m.kv_pool_total_tokens : 0.0) << "\n"
+         << "# HELP " << ns << "_prefix_cache_hit_rate Fraction of prompt tokens served from prefix cache\n"
+         << "# TYPE " << ns << "_prefix_cache_hit_rate gauge\n"
+         << ns << "_prefix_cache_hit_rate "
+@@ -1607,8 +1668,18 @@ void HttpServer::handle_metrics(int fd, bool want_json) {
+     // Finish-reason breakdown (vLLM request_success equivalent: success = no error).
+     oss << "# HELP vllm:request_success Number of successfully processed requests\n"
+         << "# TYPE vllm:request_success counter\n"
+-        << "vllm:request_success{model_name=\"" << model_label << "\"} " << m.request_success_total << "\n"
+-        << "# HELP " << ns << "_request_success_total Number of requests completed without error\n"
++        << "vllm:request_success{model_name=\"" << model_label << "\"} " << m.request_success_total << "\n";
++    if (!suppress_vllm_aliases) {
++        const uint64_t not_ok = m.total_requests > m.request_success_total ? m.total_requests - m.request_success_total : 0;
++        const uint64_t error_requests = std::min(not_ok, m.finish_reason_counts.count("error") ? m.finish_reason_counts.at("error") : 0);
++        const uint64_t abort_requests = not_ok - error_requests;
++        oss << "# HELP vllm:request_success_total Requests by finish reason (vLLM compatibility)\n"
++            << "# TYPE vllm:request_success_total counter\n"
++            << "vllm:request_success_total{finished_reason=\"stop\"} " << m.request_success_total << "\n"
++            << "vllm:request_success_total{finished_reason=\"error\"} " << error_requests << "\n"
++            << "vllm:request_success_total{finished_reason=\"abort\"} " << abort_requests << "\n";
++    }
++    oss << "# HELP " << ns << "_request_success_total Number of requests completed without error\n"
+         << "# TYPE " << ns << "_request_success_total counter\n"
+         << ns << "_request_success_total " << m.request_success_total << "\n"
+         << "# HELP " << ns << "_requests_by_finish_reason Completed requests by finish_reason\n"
+@@ -1672,6 +1743,8 @@ void HttpServer::handle_metrics(int fd, bool want_json) {
+     emit_hist("vllm:request_decode_time_seconds", "Time spent in decode", m.decode_seconds);
+     emit_hist("vllm:request_prompt_tokens", "Number of prompt tokens per request", m.request_prompt_tokens);
+     emit_hist("vllm:request_generation_tokens", "Number of generation tokens per request", m.request_generation_tokens);
++    emit_hist("vllm:request_time_per_output_token_seconds", "Mean decode latency per output token", m.request_tpot_seconds);
++    emit_hist("vllm:inter_token_latency_seconds", "Inter-token latency in seconds", m.inter_token_latency_seconds);
+     send_http_response(fd, 200, "OK", "text/plain; version=0.0.4; charset=utf-8", oss.str());
+ }
+ 
+diff --git a/src/http_server.hpp b/src/http_server.hpp
+index 19d5f68..40c5d9f 100644
+--- a/src/http_server.hpp
++++ b/src/http_server.hpp
+@@ -56,6 +56,8 @@ struct GenerationStats {
+     int32_t mtp_accepted         = 0;
+     double prefill_ms            = 0.0;
+     double decode_ms             = 0.0;
++    // Per-token emission intervals measured by HttpServer's dispatch callback.
++    std::vector<double> inter_token_latency_ms;
+     // Wall-clock timings measured by HttpServer around dispatch (ms).
+     // -1.0 means "not measured"; >= 0.0 is an observation (including 0.0), so
+     // Prometheus histograms can record measured-zero latencies instead of dropping them.
+@@ -205,6 +207,7 @@ void set_prefix_match_probe_fn(std::function<int32_t(const std::vector<int32_t>&
+ struct KvPoolMetrics {
+     int64_t kv_pool_used_tokens = 0;
+     int64_t kv_pool_total_tokens = 0;
++    int64_t kv_cache_memory_bytes = 0;
+     int64_t prefix_cache_entries = 0;
+ };
+ 
+@@ -227,6 +230,7 @@ struct MetricsSnapshot : TokenCounters {
+     double uptime_seconds = 0.0;
+     int64_t kv_pool_used_tokens = 0;
+     int64_t kv_pool_total_tokens = 0;
++    int64_t kv_cache_memory_bytes = 0;
+     int64_t prefix_cache_entries = 0;
+     // Scheduler engine truth (empty when no scheduler is attached).
+     SchedulerTelemetry scheduler;
+@@ -238,6 +242,9 @@ struct MetricsSnapshot : TokenCounters {
+     MetricHistogram decode_seconds;
+     MetricHistogram request_prompt_tokens;
+     MetricHistogram request_generation_tokens;
++    // Per-request mean decode latency per output token (vLLM TPOT compatibility).
++    MetricHistogram request_tpot_seconds;
++    MetricHistogram inter_token_latency_seconds;
+ };
+ 
+ // Zero-dependency POSIX HTTP/1.1 + SSE server for OpenAI & Anthropic APIs.
+@@ -348,6 +355,8 @@ private:
+     MetricHistogram decode_seconds_;
+     MetricHistogram request_prompt_tokens_;
+     MetricHistogram request_generation_tokens_;
++    MetricHistogram request_tpot_seconds_;
++    MetricHistogram inter_token_latency_seconds_;
+ 
+     std::atomic<uint64_t> req_seq_{1};
+ };
+diff --git a/src/main.cpp b/src/main.cpp
+index 839db2e..e2bf024 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -4778,6 +4778,7 @@ int main(int argc, char** argv) {
+                 chonk::KvPoolMetrics km;
+                 km.kv_pool_used_tokens = eng.kv_pool_used_tokens();
+                 km.kv_pool_total_tokens = eng.kv_pool_total_tokens();
++                km.kv_cache_memory_bytes = eng.kv_pool_memory_bytes();
+                 km.prefix_cache_entries = eng.prefix_cache_count();
+                 return km;
+             });
+diff --git a/src/model.cu b/src/model.cu
+index 01921a4..924c3b0 100644
+--- a/src/model.cu
++++ b/src/model.cu
+@@ -6252,6 +6252,20 @@ int NemoChonkEngine::slot_mtp_pos(int slot) const {
+     return (slot >= 0 && slot < kMaxBatchSlots) ? slot_mtp_pos_[slot] : 0;
+ }
+ 
++int64_t NemoChonkEngine::kv_pool_memory_bytes() const {
++    // Keep cache_config_info consistent with the actual paged KV layout.
++    const size_t trunk_bytes_per_tok = static_cast<size_t>(cfg_.num_dsa_layers) * (
++        (cfg_.dsa.fp8_kv_cache ? sizeof(kernels::Fp8KvRow528) : (512ULL * sizeof(__nv_bfloat16))) +
++        128ULL + sizeof(float));
++    const bool mtp_use_fp8_kv = cfg_.mtp.dsa.fp8_kv_cache || opts_.mtp_fp8_kv;
++    const size_t mtp_bytes_per_tok = mtp_w_.loaded
++        ? ((mtp_use_fp8_kv ? sizeof(kernels::Fp8KvRow528) : (512ULL * sizeof(__nv_bfloat16))) +
++           128ULL + sizeof(float))
++        : 0ULL;
++    return static_cast<int64_t>(static_cast<size_t>(kv_pool_total_tokens()) *
++                                (trunk_bytes_per_tok + mtp_bytes_per_tok));
++}
++
+ int NemoChonkEngine::prefix_cache_count() const {
+     return prefix_cache_count_.load(std::memory_order_relaxed);
+ }
+diff --git a/src/model.hpp b/src/model.hpp
+index 78e382d..acd2f72 100644
+--- a/src/model.hpp
++++ b/src/model.hpp
+@@ -1027,6 +1027,7 @@ public:
+     int slot_mtp_pos(int slot) const;
+     int kv_pool_total_tokens() const { return total_kv_pages_ * kKvPageSize; }
+     int kv_pool_used_tokens() const { return used_kv_pages_.load(std::memory_order_relaxed) * kKvPageSize; }
++    int64_t kv_pool_memory_bytes() const;
+     int prefix_cache_count() const;
+     const __nv_bfloat16* slot_last_hidden(int slot) const; // [3072] BF16 last hidden for slot
+     const __nv_bfloat16* slot_last_taps(int slot) const;   // [3*3072] BF16 last 3-tap hidden for slot (or nullptr)
