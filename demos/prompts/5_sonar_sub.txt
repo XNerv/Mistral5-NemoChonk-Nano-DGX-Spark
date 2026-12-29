@@ -1,0 +1,26 @@
+Make a complete small game about a submarine that explores pitch-dark caves with sonar, as one self-contained HTML file with plain JavaScript and one 2D canvas. No libraries, no images, no downloads. It must also be able to play itself, because it will be recorded full screen at 1920x1080 for a video with nobody touching it.
+
+THE IDEA
+- The deep sea cave is almost black. The submarine sends out a sonar ring that expands. Wherever the ring touches rock, that rock lights up as a glowing teal outline, then slowly fades over about 3 seconds. The player steers from memory and light.
+
+THE GAME
+- A side view cave that is generated from smooth noise and scrolls forever. It gets narrower and twistier over time, but there is always a way through that the submarine fits in.
+- The submarine has weight: thrust, drag, slow turning, a tilting body, a spinning propeller, and a trail of bubbles. A headlight cone lights rock and floating particles in front of it with real shadow edges behind rocks.
+- Collect glowing pearls. Avoid drifting mines that blink red, and jellyfish that pulse with violet light and move in swarms. A giant deep-sea creature passes in the background from time to time, seen only when sonar hits it.
+- Limited torpedoes that light up the cave with a flash, a shockwave and falling rubble when they explode.
+- Hull damage shows as cracks and sparks. A crash ends the run with a slow-motion implosion, then a new run starts by itself after 2 seconds.
+- Difficulty, score, depth and best score. Best score is kept in memory only.
+
+CONTROLS
+- Arrow keys or WASD steer, Space sends sonar, X fires. Sound is made with the Web Audio API: sonar ping, engine hum, explosion. Sound starts only after the first key press and everything works without it.
+
+AUTOPILOT, important
+- Autopilot is on when the page opens and starts to play at once. It looks ahead along the cave, steers smoothly through the middle of the open water, sends sonar every 2 to 3 seconds, picks up pearls that are safe to reach, dodges mines and jellyfish, and shoots a mine when it blocks the way. It should survive for at least 60 seconds in most runs.
+- Any key press gives control to the player. After 5 seconds without input autopilot takes over again.
+
+LOOK
+- Rich, moody and readable: layered darkness, soft glow, drifting particles, faint light rays near the start, a slight screen shake for explosions.
+- A small clean instrument display in one corner: score, depth in meters, hull bar, torpedoes, and a tiny round sonar screen that works. Write AUTOPILOT in small letters while it is on. No other text during play.
+- Start in the middle of the action: within 2 seconds the first sonar ring reveals a large, impressive cave.
+
+Use a fixed time step for movement. Resize correctly with the window. Check your code for errors before you answer. Reply with the complete HTML file only.

@@ -1,0 +1,27 @@
+Build a giant wooden marble machine in 3D that runs by itself forever, as one self-contained HTML file. It will be recorded full screen at 1920x1080 for a video, and people should want to keep watching it.
+
+TECH
+- One HTML file. Use Three.js 0.170.0 from unpkg through an import map ("three" and "three/addons/"). No physics library and no other downloads. Draw wood grain and brass textures in code on a canvas.
+- Marbles travel along smooth 3D curves that you define. Move each marble by real energy rules: it speeds up going down, slows going up, loses a little to friction, and rolls with the correct spin for its speed and size. Keep a marble's distance from the marble in front so they bump and queue instead of passing through each other.
+- Drive everything from elapsed time with a fixed physics step.
+
+THE MACHINE, standing on a workbench, about 3 times taller than wide
+- A turning screw lift on one side that carries marbles from the bottom tray to the top.
+- At the top, a tipping gate that sends marbles left, then right, in turn, onto two different routes.
+- Route A: a long spiral around a central post, a loop-the-loop with enough speed to clear it, then a row of 8 small metal chimes. Each chime swings and flashes when a marble hits it.
+- Route B: a zigzag of 6 ramps with little drops between them, a funnel where marbles circle several times before falling through the middle, then a bucket wheel that turns when marbles land in it.
+- Both routes end in the same bottom tray, which rolls the marbles back to the lift.
+- Run 24 glossy glass and steel marbles in 6 colors. Rails are two thin brass rods with wooden supports, so every marble stays visible.
+- Show the working parts: a hand crank, meshed gears driving the lift, small screws and brackets.
+
+LOOK
+- A warm workshop at evening: one strong soft key light with real shadows, a cool rim light, a softly blurred background made of simple shapes, dust floating in the light. Real reflections on the marbles from an environment you generate in code.
+
+CAMERA
+- Automatic, a 30 second loop with smooth moves: a slow reveal of the whole machine, then riding close behind one marble down the spiral and through the loop, then the funnel from above, then the bucket wheel, then back out wide.
+- Dragging takes over the camera. It returns to automatic after 4 seconds.
+
+FINISH
+- By the first frame marbles are already spread over the whole machine and moving. No text or buttons. Resize correctly with the window.
+
+Check that every marble always stays on a track and that no part floats without a support. Check your code for errors before you answer. Reply with the complete HTML file only.

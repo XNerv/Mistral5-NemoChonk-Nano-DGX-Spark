@@ -1,6 +1,8 @@
 # Mistral 5 Nano (NemoChonk 95B-A7B Preview) on one DGX Spark: vLLM, 1M context, MTP, hybrid INT4/MXFP8 trunk
 
-**Status: updated (2026-12-17).** The model serves on a single DGX Spark at its full 1,048,576-token context with MTP, reasoning, tool calling and vision. Our default config (`VARIANT=E32`) quantizes the memory-bound BF16 projections, dense FFNs, shared experts, MTP linears, and `lm_head` to MSE-clipped asymmetric INT4 (`g32`) on Humming (`HummingLinearKernel`), keeps SparseMQA attention and MoE latent projections in 8-bit MXFP8 on `HummingMxfp8LinearKernel`, replaces the Humming MoE ReLU^2 input-processing kernel with a bit-exact Triton kernel, and fuses all MTP draft steps into a single CUDA graph — reaching **71.5 tok/s** single-user (**2.44x** stock, **+37.5%** over 8-bit variant B), **90.8 tok/s** 4-user aggregate, **294/300 (98.0%)** on GSM8K-300 (ahead of stock's 291/300), **17/17** functional checks, and **PASS** on 131K and 523K needle retrieval.
+**Status: updated (2026-12-29).** The fastest setup here, and the one our Spark runs, is [spark.cu + EAGLE-3](#new-2026-12-28-the-faster-path-sparkcu--eagle-3). The rest of this page is the vLLM recipe, which is still the one to use for more than 8 users at once.
+
+With vLLM, the model serves on a single DGX Spark at its full 1,048,576-token context with MTP, reasoning, tool calling and vision. Our default config (`VARIANT=E32`) quantizes the memory-bound BF16 projections, dense FFNs, shared experts, MTP linears, and `lm_head` to MSE-clipped asymmetric INT4 (`g32`) on Humming (`HummingLinearKernel`), keeps SparseMQA attention and MoE latent projections in 8-bit MXFP8 on `HummingMxfp8LinearKernel`, replaces the Humming MoE ReLU^2 input-processing kernel with a bit-exact Triton kernel, and fuses all MTP draft steps into a single CUDA graph — reaching **71.5 tok/s** single-user (**2.44x** stock, **+37.5%** over 8-bit variant B), **90.8 tok/s** 4-user aggregate, **294/300 (98.0%)** on GSM8K-300 (ahead of stock's 291/300), **17/17** functional checks, and **PASS** on 131K and 523K needle retrieval.
 
 Mistral's reference engine for [Mistral 5 Nano](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview) is a [vLLM fork](https://github.com/mistral/Mistral5-NemoChonk-Preview) that supports Hopper (sm_90) and Blackwell datacenter GPUs (sm_100/103) only. The DGX Spark's GB10 is sm_121: no tcgen05, so the fork's Blackwell MoE kernel cannot run. This recipe sends GB10 down the Hopper route with Humming's SM12x MXFP4 MoE kernels, runs in the vllm-omni nightly container (the matching torch and FlashInfer for aarch64), and adds opt-in online quantization (`INT4-asym` / `MXFP8` / `NVFP4`) plus GB10-specific kernel and CUDA-graph optimizations.
 
@@ -28,7 +30,7 @@ Unofficial community recipe. Not affiliated with Mistral AI or NVIDIA. This repo
 
 Weights in memory (`Model loading took`): `E32` uses **53.9 GiB** (no MTP) / **55.6 GiB** (MTP 3), compared to `58.1 / 59.8 GiB` stock (`25 GiB` system RAM still available while serving with `GMU=0.75`).
 
-As of 2026-12-17 our Spark serves `VARIANT=E32` with MTP 3 (`MTP_TOKENS=3`) at 1,048,576 context on its OpenAI API. `./scripts/start.sh` defaults to `E32`; `VARIANT=E`, `VARIANT=B`, and `VARIANT=stock` (rollback) remain one env var away.
+From 2026-12-17 to 2026-12-28 our Spark served `VARIANT=E32` with MTP 3 (`MTP_TOKENS=3`) at 1,048,576 context on its OpenAI API. `./scripts/start.sh` defaults to `E32`; `VARIANT=E`, `VARIANT=B`, and `VARIANT=stock` (rollback) remain one env var away.
 
 **Concurrency benchmark (E32, MTP 3, 1 to 16 users):** 72 tok/s per user with 1 user. Combined throughput is 60, 89, 126, 168 and 220 tok/s at 1, 2, 4, 8 and 16 users. The 1M needle passes at 1,048,085 prompt tokens. Full results: [`results/concurrency/README.md`](results/concurrency/README.md).
 
@@ -59,7 +61,9 @@ What you give up compared with the vLLM recipe:
 - We run it at 8 requests at once, vLLM at 16. For more users than that, stay on vLLM.
 - `presence_penalty`, `frequency_penalty`, `n`, `logit_bias`, chat `logprobs` and `json_object` are accepted and ignored. `tool_choice` and `json_schema` are only prompted, not enforced.
 - Pictures must be sent as base64; links are not fetched.
-- Answers stop at 4,096 tokens unless you send `max_tokens`, and thinking is cut at a budget (`EXTRA=--no-think-guard` turns that off).
+- Answers stop at 4,096 tokens unless you send `max_tokens`, and thinking is cut at a budget.
+- A repetition guard can end a long reply early with `finish_reason: "stop"`. It mistook repetitive code for a loop in 3 of our 5 [demos](demos/README.md). `EXTRA=--no-think-guard` turns off both this and the thinking budget.
+- Send emoji as raw UTF-8 (`ensure_ascii=False` in Python). At this commit, escaped emoji come through broken ([#6](https://github.com/tonyd2wild/Mistral5-NemoChonk-Nano-DGX-Spark/issues/6)).
 - KV memory is taken as chats fill it, not up front. `start.sh` runs a small guard that kills the server if free memory gets under `GUARD_MIN` GiB.
 - The port has no login.
 
@@ -246,6 +250,7 @@ scripts/start.sh, serve.sh              main launcher (VARIANT=E32 default; VARI
 scripts/start_fp8.sh                    backwards-compatible wrapper (defaults VARIANT=E32, forwards to start.sh)
 scripts/stop.sh
 scripts/sparkcu/                        install, start, stop and memory guard for spark.cu + EAGLE-3
+demos/                                  five one-try pages Nano wrote, with prompts and what broke
 scripts/constraints.txt                 pins the image's torch / FlashInfer / CUDA packages for pip
 scripts/weights.sha256                  sha256 of the 4 weight shards and tekken.json (match Hugging Face)
 eval/                                   test harness (section 5)
