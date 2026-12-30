@@ -1,0 +1,1830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abyssal Sonar</title>
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;}
+  canvas{display:block;width:100vw;height:100vh;background:#000;cursor:crosshair;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+'use strict';
+
+// ---------- basic setup ----------
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { alpha: false });
+let W = 0, H = 0, DPR = 1;
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = Math.floor(W * DPR);
+  canvas.height = Math.floor(H * DPR);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- utils ----------
+const TAU = Math.PI * 2;
+const clamp = (v,a,b) => v < a ? a : v > b ? b : v;
+const lerp = (a,b,t) => a + (b-a)*t;
+const rand = (a,b) => a + Math.random()*(b-a);
+const dist2 = (x1,y1,x2,y2) => { const dx=x2-x1, dy=y2-y1; return dx*dx+dy*dy; };
+const dist = (x1,y1,x2,y2) => Math.sqrt(dist2(x1,y1,x2,y2));
+const angDiff = (a,b) => {
+  let d = (b - a) % TAU;
+  if (d > Math.PI) d -= TAU;
+  if (d < -Math.PI) d += TAU;
+  return d;
+};
+const smoothstep = (a,b,x) => {
+  const t = clamp((x-a)/(b-a),0,1);
+  return t*t*(3-2*t);
+};
+
+// ---------- audio ----------
+let audioCtx = null;
+let audioStarted = false;
+let masterGain = null;
+let engineOsc = null, engineGain = null, engineFilter = null;
+
+function initAudio(){
+  if (audioStarted) return;
+  audioStarted = true;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.35;
+    masterGain.connect(audioCtx.destination);
+
+    // engine hum
+    engineOsc = audioCtx.createOscillator();
+    engineOsc.type = 'sawtooth';
+    engineOsc.frequency.value = 42;
+    engineFilter = audioCtx.createBiquadFilter();
+    engineFilter.type = 'lowpass';
+    engineFilter.frequency.value = 180;
+    engineGain = audioCtx.createGain();
+    engineGain.gain.value = 0.0;
+    engineOsc.connect(engineFilter);
+    engineFilter.connect(engineGain);
+    engineGain.connect(masterGain);
+    engineOsc.start();
+
+    // second low hum
+    const o2 = audioCtx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = 27;
+    const g2 = audioCtx.createGain();
+    g2.gain.value = 0.06;
+    o2.connect(g2); g2.connect(masterGain); o2.start();
+  } catch(e) { audioCtx = null; }
+}
+
+function audioPing(){
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(880, t);
+  o.frequency.exponentialRampToValueAtTime(220, t + 0.7);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+  o.connect(g); g.connect(masterGain);
+  o.start(t); o.stop(t + 1.0);
+}
+
+function audioExplosion(){
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const len = audioCtx.sampleRate * 1.2;
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i=0;i<len;i++){
+    const env = Math.pow(1 - i/len, 2.5);
+    d[i] = (Math.random()*2-1) * env;
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  const f = audioCtx.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.setValueAtTime(900, t);
+  f.frequency.exponentialRampToValueAtTime(80, t + 1.1);
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.5, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+  src.connect(f); f.connect(g); g.connect(masterGain);
+  src.start(t);
+}
+
+function audioHit(){
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'square';
+  o.frequency.setValueAtTime(120, t);
+  o.frequency.exponentialRampToValueAtTime(40, t + 0.25);
+  g.gain.setValueAtTime(0.18, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+  o.connect(g); g.connect(masterGain);
+  o.start(t); o.stop(t + 0.35);
+}
+
+function updateEngineAudio(thrust){
+  if (!audioCtx || !engineGain) return;
+  const t = audioCtx.currentTime;
+  const target = 0.02 + thrust * 0.08;
+  engineGain.gain.setTargetAtTime(target, t, 0.1);
+  engineOsc.frequency.setTargetAtTime(38 + thrust * 22, t, 0.15);
+}
+
+// ---------- cave generation ----------
+// Smooth procedural cave. x is world coordinate.
+// Returns centerline y and half-height of open water.
+function caveCenter(x){
+  const t = clamp(x / 70000, 0, 1);
+  const amp1 = 70 + 150*t;
+  const amp2 = 35 + 70*t;
+  const amp3 = 15 + 35*t;
+  return amp1 * Math.sin(x * 0.00052 + 0.7)
+       + amp2 * Math.sin(x * 0.00171 + 2.1)
+       + amp3 * Math.sin(x * 0.00433 + 4.2);
+}
+function caveHalf(x){
+  const t = clamp(x / 70000, 0, 1);
+  const base = 155 - 72*t;
+  return base
+       + 26 * Math.sin(x * 0.00107 + 1.7)
+       + 13 * Math.sin(x * 0.00337 + 0.4)
+       + 6 * Math.sin(x * 0.00911 + 2.8);
+}
+function caveTop(x){ return caveCenter(x) - caveHalf(x); }
+function caveBottom(x){ return caveCenter(x) + caveHalf(x); }
+function inCave(x,y,pad=0){
+  return y > caveTop(x) + pad && y < caveBottom(x) - pad;
+}
+
+// line of sight: sample along segment, true if all points are inside cave
+function lineOfSight(x1,y1,x2,y2){
+  const d = dist(x1,y1,x2,y2);
+  const steps = Math.max(2, Math.ceil(d / 9));
+  for (let i=1;i<steps;i++){
+    const t = i/steps;
+    const x = lerp(x1,x2,t);
+    const y = lerp(y1,y2,t);
+    if (!inCave(x,y,0)) return false;
+  }
+  return true;
+}
+
+// ---------- game state ----------
+const STEP = 1/60;
+let accumulator = 0;
+let lastTime = performance.now()/1000;
+let gameTime = 0;
+
+const G = {
+  sub: {
+    x: 0, y: 0, angle: 0, vx: 0, vy: 0,
+    av: 0, thrust: 0, prop: 0,
+    radius: 11, hull: 100, maxHull: 100,
+    damage: 0, invuln: 0, alive: true
+  },
+  camera: { x: 0, y: 0, shake: 0, shakeX: 0, shakeY: 0 },
+  pulses: [],
+  torpedoes: [],
+  explosions: [],
+  rubble: [],
+  sparks: [],
+  bubbles: [],
+  particles: [],
+  pearls: [],
+  mines: [],
+  jellies: [],
+  creatures: [],
+  score: 0,
+  bestScore: 0,
+  depth: 0,
+  torpedoesLeft: 3,
+  sonarCooldown: 0,
+  torpedoCooldown: 0,
+  autopilot: true,
+  lastInput: 0,
+  gameOver: false,
+  gameOverTimer: 0,
+  slowmo: 1,
+  slowmoTimer: 0,
+  startX: 0,
+  startY: 0,
+  nextSpawnX: 0,
+  nextMineX: 0,
+  nextJellyX: 0,
+  nextCreatureX: 0,
+  nextPearlX: 0,
+  lastSonar: 0,
+  sonarTimer: 0,
+  rngSeed: 1234567,
+  flash: 0,
+  implosion: 0,
+  cracks: [],
+  creatureTimer: 0
+};
+
+// deterministic-ish random for spawn placement
+function rnd(){
+  G.rngSeed = (G.rngSeed * 1664525 + 1013904223) >>> 0;
+  return G.rngSeed / 4294967296;
+}
+function rr(a,b){ return a + rnd()*(b-a); }
+
+// ---------- input ----------
+const keys = {};
+let anyKeyPressed = false;
+
+function onKeyDown(e){
+  const k = e.key;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' ','Spacebar'].includes(k)) e.preventDefault();
+  if (!anyKeyPressed){
+    anyKeyPressed = true;
+    initAudio();
+  }
+  keys[k] = true;
+  keys[k.toLowerCase()] = true;
+  // player takes control
+  G.autopilot = false;
+  G.lastInput = gameTime;
+  // immediate actions
+  if (k === ' ' || k === 'Spacebar') sendSonar();
+  if (k === 'x' || k === 'X') fireTorpedo();
+}
+function onKeyUp(e){
+  const k = e.key;
+  keys[k] = false;
+  keys[k.toLowerCase()] = false;
+}
+window.addEventListener('keydown', onKeyDown);
+window.addEventListener('keyup', onKeyUp);
+
+// ---------- initialization ----------
+function resetGame(){
+  G.sub.x = 0;
+  G.sub.y = caveCenter(0);
+  G.sub.angle = 0;
+  G.sub.vx = 0;
+  G.sub.vy = 0;
+  G.sub.av = 0;
+  G.sub.thrust = 0;
+  G.sub.prop = 0;
+  G.sub.hull = 100;
+  G.sub.damage = 0;
+  G.sub.invuln = 0;
+  G.sub.alive = true;
+  G.camera.x = G.sub.x - W*0.35;
+  G.camera.y = G.sub.y - H*0.5;
+  G.camera.shake = 0;
+  G.pulses.length = 0;
+  G.torpedoes.length = 0;
+  G.explosions.length = 0;
+  G.rubble.length = 0;
+  G.sparks.length = 0;
+  G.bubbles.length = 0;
+  G.particles.length = 0;
+  G.pearls.length = 0;
+  G.mines.length = 0;
+  G.jellies.length = 0;
+  G.creatures.length = 0;
+  G.score = 0;
+  G.depth = 0;
+  G.torpedoesLeft = 3;
+  G.sonarCooldown = 0;
+  G.torpedoCooldown = 0;
+  G.autopilot = true;
+  G.lastInput = 0;
+  G.gameOver = false;
+  G.gameOverTimer = 0;
+  G.slowmo = 1;
+  G.slowmoTimer = 0;
+  G.startX = 0;
+  G.startY = G.sub.y;
+  G.nextSpawnX = 500;
+  G.nextMineX = 900;
+  G.nextJellyX = 1400;
+  G.nextCreatureX = 2500;
+  G.nextPearlX = 300;
+  G.lastSonar = 0;
+  G.sonarTimer = 0;
+  G.flash = 0;
+  G.implosion = 0;
+  G.cracks.length = 0;
+  G.creatureTimer = 0;
+  G.rngSeed = (Date.now() & 0xffffffff) >>> 0;
+
+  // initial particles
+  for (let i=0;i<140;i++){
+    const x = G.sub.x + rr(-W*0.5, W*1.2);
+    const y = caveCenter(x) + rr(-caveHalf(x)*0.9, caveHalf(x)*0.9);
+    G.particles.push({
+      x, y,
+      vx: rr(-8,8), vy: rr(-8,8),
+      size: rr(0.6,2.2),
+      phase: rr(0,TAU),
+      bright: rr(0.1,0.5)
+    });
+  }
+  // initial pearls
+  for (let i=0;i<3;i++){
+    spawnPearl(G.sub.x + 400 + i*300);
+  }
+  // initial mines/jellies
+  for (let i=0;i<2;i++){
+    spawnMine(G.sub.x + 800 + i*500);
+  }
+  spawnJellySwarm(G.sub.x + 1200);
+  // initial creature far ahead
+  G.nextCreatureX = G.sub.x + 2200;
+}
+
+function spawnPearl(x){
+  const cy = caveCenter(x);
+  const h = caveHalf(x);
+  const y = cy + rr(-h*0.55, h*0.55);
+  G.pearls.push({ x, y, phase: rr(0,TAU), r: 6, alive: true });
+}
+function spawnMine(x){
+  const cy = caveCenter(x);
+  const h = caveHalf(x);
+  const y = cy + rr(-h*0.55, h*0.55);
+  G.mines.push({
+    x, y,
+    vx: rr(-12,12), vy: rr(-8,8),
+    phase: rr(0,TAU),
+    r: 10,
+    alive: true,
+    blink: rr(0,TAU)
+  });
+}
+function spawnJellySwarm(x){
+  const cy = caveCenter(x);
+  const h = caveHalf(x);
+  const count = 4 + Math.floor(rnd()*4);
+  for (let i=0;i<count;i++){
+    G.jellies.push({
+      x: x + rr(-80,80),
+      y: cy + rr(-h*0.6, h*0.6),
+      vx: rr(-18,18), vy: rr(-10,10),
+      phase: rr(0,TAU),
+      r: rr(7,12),
+      alive: true,
+      pulse: rr(0,TAU)
+    });
+  }
+}
+function spawnCreature(){
+  const x = G.sub.x + rr(1200, 2200);
+  const cy = caveCenter(x);
+  G.creatures.push({
+    x, y: cy,
+    vx: rr(-30,-15),
+    vy: rr(-5,5),
+    phase: rr(0,TAU),
+    size: rr(180,320),
+    life: 0,
+    maxLife: rr(10,16),
+    alive: true
+  });
+}
+
+// ---------- actions ----------
+function sendSonar(){
+  if (G.gameOver) return;
+  if (G.sonarCooldown > 0) return;
+  G.sonarCooldown = 0.35;
+  G.pulses.push({
+    x: G.sub.x,
+    y: G.sub.y,
+    age: 0,
+    speed: 620,
+    maxAge: 3.0
+  });
+  audioPing();
+  G.flash = Math.max(G.flash, 0.12);
+}
+
+function fireTorpedo(){
+  if (G.gameOver) return;
+  if (G.torpedoesLeft <= 0 || G.torpedoCooldown > 0) return;
+  G.torpedoesLeft--;
+  G.torpedoCooldown = 0.6;
+  const a = G.sub.angle;
+  G.torpedoes.push({
+    x: G.sub.x + Math.cos(a)*18,
+    y: G.sub.y + Math.sin(a)*18,
+    vx: Math.cos(a)*420 + G.sub.vx,
+    vy: Math.sin(a)*420 + G.sub.vy,
+    life: 2.2,
+    alive: true
+  });
+  audioHit();
+}
+
+// ---------- update ----------
+function update(dt){
+  if (G.gameOver){
+    G.gameOverTimer -= dt;
+    G.slowmo = lerp(G.slowmo, 0.25, dt*2);
+    updateParticles(dt * G.slowmo);
+    updateBubbles(dt * G.slowmo);
+    updateExplosions(dt * G.slowmo);
+    updateRubble(dt * G.slowmo);
+    updateSparks(dt * G.slowmo);
+    updateCamera(dt);
+    if (G.gameOverTimer <= 0){
+      resetGame();
+    }
+    return;
+  }
+
+  G.slowmo = lerp(G.slowmo, 1, dt*3);
+  const sdt = dt * G.slowmo;
+
+  // timers
+  G.sonarCooldown = Math.max(0, G.sonarCooldown - sdt);
+  G.torpedoCooldown = Math.max(0, G.torpedoCooldown - sdt);
+  G.sub.invuln = Math.max(0, G.sub.invuln - sdt);
+  G.flash = Math.max(0, G.flash - sdt*2.5);
+  G.camera.shake = Math.max(0, G.camera.shake - sdt*2.2);
+
+  // autopilot timeout
+  if (!G.autopilot && gameTime - G.lastInput > 5.0){
+    G.autopilot = true;
+  }
+
+  // controls
+  let turn = 0, thrust = 0;
+  if (G.autopilot){
+    const ap = autopilotControl();
+    turn = ap.turn;
+    thrust = ap.thrust;
+    if (ap.sonar) sendSonar();
+    if (ap.fire) fireTorpedo();
+  } else {
+    if (keys['ArrowLeft'] || keys['a'] || keys['A']) turn -= 1;
+    if (keys['ArrowRight'] || keys['d'] || keys['D']) turn += 1;
+    if (keys['ArrowUp'] || keys['w'] || keys['W']) thrust += 1;
+    if (keys['ArrowDown'] || keys['s'] || keys['S']) thrust -= 0.6;
+  }
+
+  // submarine physics
+  const sub = G.sub;
+  sub.av += turn * 2.4 * sdt;
+  sub.av *= Math.pow(0.88, sdt*60);
+  sub.angle += sub.av * sdt;
+  sub.angle = ((sub.angle + Math.PI) % TAU + TAU) % TAU - Math.PI;
+
+  sub.thrust = lerp(sub.thrust, thrust, sdt*4);
+  const accel = 260;
+  sub.vx += Math.cos(sub.angle) * sub.thrust * accel * sdt;
+  sub.vy += Math.sin(sub.angle) * sub.thrust * accel * sdt;
+  // slight weight / downward drift
+  sub.vy += 8 * sdt;
+  // drag
+  const drag = Math.pow(0.985, sdt*60);
+  sub.vx *= drag;
+  sub.vy *= drag;
+  // clamp speed
+  const sp = Math.hypot(sub.vx, sub.vy);
+  const maxSp = 320;
+  if (sp > maxSp){ sub.vx = sub.vx/sp*maxSp; sub.vy = sub.vy/sp*maxSp; }
+  sub.x += sub.vx * sdt;
+  sub.y += sub.vy * sdt;
+  sub.prop += (0.4 + Math.abs(sub.thrust)*2.2 + sp*0.01) * sdt * 20;
+
+  // collision with cave walls
+  const pad = sub.radius;
+  const top = caveTop(sub.x);
+  const bot = caveBottom(sub.x);
+  if (sub.y < top + pad || sub.y > bot - pad){
+    const side = sub.y < top + pad ? -1 : 1;
+    const targetY = side < 0 ? top + pad + 0.5 : bot - pad - 0.5;
+    sub.y = targetY;
+    if (side < 0) sub.vy = Math.abs(sub.vy)*0.35 + 30;
+    else sub.vy = -Math.abs(sub.vy)*0.35 - 30;
+    sub.vx *= 0.7;
+    if (sub.invuln <= 0){
+      damageSub(8 + Math.random()*6);
+      sub.invuln = 0.6;
+      spawnSparks(sub.x, sub.y, 8);
+    }
+  }
+
+  // depth / score
+  G.depth = Math.max(G.depth, (sub.x - G.startX) * 0.12 + 120);
+  G.score = Math.max(G.score, Math.floor((sub.x - G.startX) * 0.05));
+
+  // camera follow
+  const targetCamX = sub.x - W*0.35;
+  const targetCamY = sub.y - H*0.5;
+  G.camera.x = lerp(G.camera.x, targetCamX, sdt*3.5);
+  G.camera.y = lerp(G.camera.y, targetCamY, sdt*3.5);
+  G.camera.shakeX = (Math.random()-0.5) * G.camera.shake * 18;
+  G.camera.shakeY = (Math.random()-0.5) * G.camera.shake * 18;
+
+  // spawn ahead
+  spawnAhead();
+
+  // update entities
+  updatePulses(sdt);
+  updateTorpedoes(sdt);
+  updateExplosions(sdt);
+  updateRubble(sdt);
+  updateSparks(sdt);
+  updateBubbles(sdt);
+  updateParticles(sdt);
+  updatePearls(sdt);
+  updateMines(sdt);
+  updateJellies(sdt);
+  updateCreatures(sdt);
+
+  // engine audio
+  updateEngineAudio(Math.abs(sub.thrust) + sp/maxSp*0.3);
+
+  // bubbles trail
+  if (Math.random() < 0.6 && sp > 20){
+    const back = sub.angle + Math.PI;
+    G.bubbles.push({
+      x: sub.x + Math.cos(back)*14 + rr(-3,3),
+      y: sub.y + Math.sin(back)*14 + rr(-3,3),
+      vx: Math.cos(back)*rr(20,60) + rr(-15,15),
+      vy: Math.sin(back)*rr(20,60) + rr(-15,15) - 10,
+      life: rr(0.8,1.8),
+      maxLife: 1.8,
+      r: rr(1,3)
+    });
+  }
+
+  // occasional ambient bubbles
+  if (Math.random() < 0.02){
+    const x = G.camera.x + rr(0,W);
+    const y = caveCenter(x) + rr(-caveHalf(x)*0.8, caveHalf(x)*0.8);
+    G.bubbles.push({
+      x, y, vx: rr(-10,10), vy: rr(-30,-10),
+      life: rr(1,2.5), maxLife: 2.5, r: rr(0.8,2)
+    });
+  }
+}
+
+function damageSub(amount){
+  if (G.gameOver) return;
+  G.sub.hull -= amount;
+  G.sub.damage = Math.min(1, G.sub.damage + amount/60);
+  G.camera.shake = Math.max(G.camera.shake, 0.5);
+  audioHit();
+  if (G.sub.hull <= 0){
+    G.sub.hull = 0;
+    gameOver();
+  }
+}
+
+function gameOver(){
+  if (G.gameOver) return;
+  G.gameOver = true;
+  G.gameOverTimer = 2.0;
+  G.slowmo = 1;
+  G.implosion = 0;
+  G.camera.shake = 1.2;
+  audioExplosion();
+  // implosion sparks
+  for (let i=0;i<40;i++){
+    const a = rr(0,TAU);
+    const sp = rr(40,220);
+    G.sparks.push({
+      x: G.sub.x, y: G.sub.y,
+      vx: Math.cos(a)*sp, vy: Math.sin(a)*sp,
+      life: rr(0.4,1.2), maxLife: 1.2, r: rr(1,3)
+    });
+  }
+  G.bestScore = Math.max(G.bestScore, G.score);
+}
+
+function spawnAhead(){
+  const aheadX = G.camera.x + W + 400;
+  const subX = G.sub.x;
+  if (aheadX > G.nextSpawnX){
+    // pearls
+    if (aheadX > G.nextPearlX){
+      spawnPearl(aheadX + rr(-100,100));
+      G.nextPearlX = aheadX + rr(400,900);
+    }
+    // mines
+    if (aheadX > G.nextMineX){
+      spawnMine(aheadX + rr(-100,100));
+      G.nextMineX = aheadX + rr(500,1100);
+    }
+    // jelly swarms
+    if (aheadX > G.nextJellyX){
+      spawnJellySwarm(aheadX + rr(-100,100));
+      G.nextJellyX = aheadX + rr(800,1600);
+    }
+    // creatures
+    if (aheadX > G.nextCreatureX){
+      spawnCreature();
+      G.nextCreatureX = aheadX + rr(2500,5000);
+    }
+    G.nextSpawnX = aheadX + 300;
+  }
+  // cleanup far behind
+  const behind = G.camera.x - 600;
+  if (G.pearls.length > 0 && G.pearls[0].x < behind) G.pearls.shift();
+  if (G.mines.length > 0 && G.mines[0].x < behind) G.mines.shift();
+  if (G.jellies.length > 0 && G.jellies[0].x < behind) G.jellies.shift();
+  if (G.creatures.length > 0 && G.creatures[0].x + G.creatures[0].size < behind) G.creatures.shift();
+}
+
+function updatePulses(dt){
+  for (let i=G.pulses.length-1;i>=0;i--){
+    const p = G.pulses[i];
+    p.age += dt;
+    if (p.age > p.maxAge) G.pulses.splice(i,1);
+  }
+}
+
+function updateTorpedoes(dt){
+  for (let i=G.torpedoes.length-1;i>=0;i--){
+    const t = G.torpedoes[i];
+    t.life -= dt;
+    t.x += t.vx * dt;
+    t.y += t.vy * dt;
+    // collision with cave walls
+    if (!inCave(t.x, t.y, 0) || t.life <= 0){
+      explodeTorpedo(t.x, t.y);
+      G.torpedoes.splice(i,1);
+      continue;
+    }
+    // collision with mines
+    for (let j=G.mines.length-1;j>=0;j--){
+      const m = G.mines[j];
+      if (dist2(t.x,t.y,m.x,m.y) < (m.r+6)*(m.r+6)){
+        explodeTorpedo(m.x, m.y);
+        m.alive = false;
+        G.mines.splice(j,1);
+        G.score += 50;
+        G.torpedoes.splice(i,1);
+        break;
+      }
+    }
+  }
+}
+
+function explodeTorpedo(x,y){
+  G.explosions.push({ x, y, age: 0, maxAge: 0.9, r: 10 });
+  G.flash = Math.max(G.flash, 0.5);
+  G.camera.shake = Math.max(G.camera.shake, 0.8);
+  audioExplosion();
+  // shockwave lights cave
+  G.pulses.push({ x, y, age: 0, speed: 900, maxAge: 1.2 });
+  // rubble
+  for (let i=0;i<18;i++){
+    const a = rr(0,TAU);
+    const sp = rr(30,180);
+    G.rubble.push({
+      x, y,
+      vx: Math.cos(a)*sp,
+      vy: Math.sin(a)*sp + 40,
+      life: rr(0.8,2.0),
+      maxLife: 2.0,
+      r: rr(1.5,4),
+      rot: rr(0,TAU),
+      vr: rr(-6,6)
+    });
+  }
+  // sparks
+  for (let i=0;i<24;i++){
+    const a = rr(0,TAU);
+    const sp = rr(60,260);
+    G.sparks.push({
+      x, y,
+      vx: Math.cos(a)*sp,
+      vy: Math.sin(a)*sp,
+      life: rr(0.3,0.9),
+      maxLife: 0.9,
+      r: rr(1,3)
+    });
+  }
+  // damage nearby sub
+  const d = dist(x,y,G.sub.x,G.sub.y);
+  if (d < 120){
+    damageSub(18 * (1 - d/120));
+  }
+}
+
+function updateExplosions(dt){
+  for (let i=G.explosions.length-1;i>=0;i--){
+    const e = G.explosions[i];
+    e.age += dt;
+    if (e.age > e.maxAge) G.explosions.splice(i,1);
+  }
+}
+
+function updateRubble(dt){
+  for (let i=G.rubble.length-1;i>=0;i--){
+    const r = G.rubble[i];
+    r.life -= dt;
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
+    r.vy += 120 * dt;
+    r.vx *= Math.pow(0.99, dt*60);
+    r.rot += r.vr * dt;
+    if (r.life <= 0) G.rubble.splice(i,1);
+  }
+}
+
+function updateSparks(dt){
+  for (let i=G.sparks.length-1;i>=0;i--){
+    const s = G.sparks[i];
+    s.life -= dt;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.vx *= Math.pow(0.96, dt*60);
+    s.vy *= Math.pow(0.96, dt*60);
+    s.vy += 30 * dt;
+    if (s.life <= 0) G.sparks.splice(i,1);
+  }
+}
+
+function updateBubbles(dt){
+  for (let i=G.bubbles.length-1;i>=0;i--){
+    const b = G.bubbles[i];
+    b.life -= dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.vy -= 20 * dt;
+    b.vx += Math.sin(gameTime*3 + b.x*0.01) * 5 * dt;
+    if (b.life <= 0) G.bubbles.splice(i,1);
+  }
+}
+
+function updateParticles(dt){
+  for (let i=G.particles.length-1;i>=0;i--){
+    const p = G.particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx += Math.sin(gameTime*0.7 + p.phase) * 3 * dt;
+    p.vy += Math.cos(gameTime*0.5 + p.phase) * 3 * dt;
+    p.vx *= Math.pow(0.999, dt*60);
+    p.vy *= Math.pow(0.999, dt*60);
+    // wrap around camera
+    if (p.x < G.camera.x - 200) p.x += W + 400;
+    if (p.x > G.camera.x + W + 200) p.x -= W + 400;
+    if (p.y < caveTop(p.x) + 5) p.y = caveTop(p.x) + 5;
+    if (p.y > caveBottom(p.x) - 5) p.y = caveBottom(p.x) - 5;
+    if (G.particles.length < 180 && Math.random() < 0.01){
+      G.particles.push({
+        x: G.camera.x + rr(0,W),
+        y: caveCenter(p.x) + rr(-caveHalf(p.x)*0.9, caveHalf(p.x)*0.9),
+        vx: rr(-8,8), vy: rr(-8,8),
+        size: rr(0.6,2.2),
+        phase: rr(0,TAU),
+        bright: rr(0.1,0.5)
+      });
+    }
+  }
+}
+
+function updatePearls(dt){
+  const sub = G.sub;
+  for (let i=G.pearls.length-1;i>=0;i--){
+    const p = G.pearls[i];
+    p.phase += dt*2;
+    const d = dist(sub.x,sub.y,p.x,p.y);
+    if (d < sub.radius + p.r + 4){
+      G.pearls.splice(i,1);
+      G.score += 100;
+      G.flash = Math.max(G.flash, 0.15);
+      // small sparkle
+      for (let k=0;k<8;k++){
+        const a = rr(0,TAU);
+        G.sparks.push({
+          x: p.x, y: p.y,
+          vx: Math.cos(a)*rr(20,80),
+          vy: Math.sin(a)*rr(20,80),
+          life: rr(0.2,0.6), maxLife: 0.6, r: rr(1,2)
+        });
+      }
+    }
+  }
+}
+
+function updateMines(dt){
+  const sub = G.sub;
+  for (let i=G.mines.length-1;i>=0;i--){
+    const m = G.mines[i];
+    m.phase += dt;
+    m.blink += dt*4;
+    m.x += m.vx * dt;
+    m.y += m.vy * dt;
+    // bounce inside cave
+    if (!inCave(m.x, m.y, m.r+2)){
+      m.vx *= -0.8;
+      m.vy *= -0.8;
+      m.x += m.vx * dt*2;
+      m.y += m.vy * dt*2;
+    }
+    // collision with sub
+    const d = dist(sub.x,sub.y,m.x,m.y);
+    if (d < sub.radius + m.r){
+      damageSub(22);
+      m.alive = false;
+      G.mines.splice(i,1);
+      G.camera.shake = Math.max(G.camera.shake, 0.9);
+      for (let k=0;k<12;k++){
+        const a = rr(0,TAU);
+        G.sparks.push({
+          x: m.x, y: m.y,
+          vx: Math.cos(a)*rr(40,160),
+          vy: Math.sin(a)*rr(40,160),
+          life: rr(0.2,0.7), maxLife: 0.7, r: rr(1,3)
+        });
+      }
+    }
+  }
+}
+
+function updateJellies(dt){
+  const sub = G.sub;
+  for (let i=G.jellies.length-1;i>=0;i--){
+    const j = G.jellies[i];
+    j.phase += dt;
+    j.pulse += dt*3;
+    // swarm movement
+    j.x += (j.vx + Math.sin(gameTime*1.3 + j.phase)*12) * dt;
+    j.y += (j.vy + Math.cos(gameTime*1.1 + j.phase)*8) * dt;
+    if (!inCave(j.x, j.y, j.r+2)){
+      j.vx *= -0.8;
+      j.vy *= -0.8;
+      j.x += j.vx * dt*2;
+      j.y += j.vy * dt*2;
+    }
+    // collision with sub
+    const d = dist(sub.x,sub.y,j.x,j.y);
+    if (d < sub.radius + j.r){
+      damageSub(10);
+      j.alive = false;
+      G.jellies.splice(i,1);
+      G.camera.shake = Math.max(G.camera.shake, 0.5);
+    }
+  }
+}
+
+function updateCreatures(dt){
+  for (let i=G.creatures.length-1;i>=0;i--){
+    const c = G.creatures[i];
+    c.life += dt;
+    c.phase += dt*0.5;
+    c.x += c.vx * dt;
+    c.y += (c.vy + Math.sin(gameTime*0.4 + c.phase)*10) * dt;
+    if (c.life > c.maxLife || c.x + c.size < G.camera.x - 400){
+      G.creatures.splice(i,1);
+    }
+  }
+}
+
+// ---------- autopilot ----------
+function autopilotControl(){
+  const sub = G.sub;
+  const lookAhead = 180 + Math.abs(sub.vx)*0.4;
+  const targetX = sub.x + lookAhead;
+  const targetY = caveCenter(targetX);
+
+  // desired angle toward target
+  let desired = Math.atan2(targetY - sub.y, targetX - sub.x);
+
+  // avoid mines and jellies ahead
+  let avoid = 0;
+  for (const m of G.mines){
+    const dx = m.x - sub.x, dy = m.y - sub.y;
+    const d = Math.hypot(dx,dy);
+    if (d < 220 && dx > -20){
+      const a = Math.atan2(dy,dx);
+      const off = angDiff(sub.angle, a);
+      if (Math.abs(off) < 0.8){
+        avoid += (off > 0 ? -1 : 1) * (1 - d/220) * 0.9;
+      }
+    }
+  }
+  for (const j of G.jellies){
+    const dx = j.x - sub.x, dy = j.y - sub.y;
+    const d = Math.hypot(dx,dy);
+    if (d < 180 && dx > -20){
+      const a = Math.atan2(dy,dx);
+      const off = angDiff(sub.angle, a);
+      if (Math.abs(off) < 0.7){
+        avoid += (off > 0 ? -1 : 1) * (1 - d/180) * 0.7;
+      }
+    }
+  }
+  desired += avoid;
+
+  // steer toward desired
+  const diff = angDiff(sub.angle, desired);
+  let turn = clamp(diff * 2.2, -1, 1);
+
+  // thrust: mostly forward, slow down if angle error large or near wall
+  let thrust = 1;
+  if (Math.abs(diff) > 0.7) thrust = 0.4;
+  // if close to top/bottom wall, thrust less
+  const top = caveTop(sub.x), bot = caveBottom(sub.x);
+  const margin = 40;
+  if (sub.y < top + margin || sub.y > bot - margin) thrust = 0.2;
+  // if too close to target, reduce
+  if (Math.abs(targetX - sub.x) < 80) thrust = 0.6;
+
+  // sonar every 2-3 seconds
+  let sonar = false;
+  if (gameTime - G.lastSonar > rr(2.0, 3.0)){
+    sonar = true;
+    G.lastSonar = gameTime;
+  }
+
+  // fire at mines blocking the way
+  let fire = false;
+  for (const m of G.mines){
+    const dx = m.x - sub.x, dy = m.y - sub.y;
+    const d = Math.hypot(dx,dy);
+    if (d < 320 && dx > 0){
+      const a = Math.atan2(dy,dx);
+      const off = Math.abs(angDiff(sub.angle, a));
+      if (off < 0.35 && G.torpedoesLeft > 0 && G.torpedoCooldown <= 0){
+        fire = true;
+        break;
+      }
+    }
+  }
+
+  // pick up pearls if safe: steer slightly toward nearby pearl
+  let pearlTarget = null;
+  let bestPearlD = 1e9;
+  for (const p of G.pearls){
+    const dx = p.x - sub.x, dy = p.y - sub.y;
+    const d = Math.hypot(dx,dy);
+    if (d < 260 && dx > 0 && d < bestPearlD){
+      // check line of sight
+      if (lineOfSight(sub.x, sub.y, p.x, p.y)){
+        bestPearlD = d;
+        pearlTarget = p;
+      }
+    }
+  }
+  if (pearlTarget){
+    const a = Math.atan2(pearlTarget.y - sub.y, pearlTarget.x - sub.x);
+    const off = angDiff(sub.angle, a);
+    if (Math.abs(off) < 0.6){
+      desired = lerp(desired, a, 0.5);
+      turn = clamp(angDiff(sub.angle, desired) * 2.2, -1, 1);
+    }
+  }
+
+  return { turn, thrust, sonar, fire };
+}
+
+// ---------- rendering ----------
+function worldToScreen(x,y){
+  return {
+    x: x - G.camera.x + G.camera.shakeX,
+    y: y - G.camera.y + G.camera.shakeY
+  };
+}
+
+function render(){
+  const sub = G.sub;
+  const cam = G.camera;
+
+  // background
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0,0,W,H);
+
+  // faint light rays near start
+  if (sub.x < 2500){
+    const rayAlpha = clamp(1 - sub.x/2500, 0, 1) * 0.08;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i=0;i<6;i++){
+      const x = (i*180 + gameTime*8) % (W+300) - 150;
+      const g = ctx.createLinearGradient(x,0,x+120,H);
+      g.addColorStop(0, `rgba(30,80,90,${rayAlpha})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x,0);
+      ctx.lineTo(x+80,0);
+      ctx.lineTo(x+220,H);
+      ctx.lineTo(x+120,H);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // draw cave rock fill (almost black)
+  drawCaveRock();
+
+  // draw sonar-lit boundary segments
+  drawSonarBoundary();
+
+  // draw headlight cone and lit rock
+  drawHeadlight();
+
+  // draw creatures (background, only when sonar hits)
+  drawCreatures();
+
+  // draw particles
+  drawParticles();
+
+  // draw entities
+  drawPearls();
+  drawMines();
+  drawJellies();
+
+  // draw torpedoes
+  drawTorpedoes();
+
+  // draw explosions / rubble / sparks / bubbles
+  drawExplosions();
+  drawRubble();
+  drawSparks();
+  drawBubbles();
+
+  // draw submarine
+  if (!G.gameOver || G.gameOverTimer > 1.2) drawSubmarine();
+
+  // draw sonar rings
+  drawSonarRings();
+
+  // screen flash
+  if (G.flash > 0){
+    ctx.fillStyle = `rgba(120,220,220,${G.flash*0.12})`;
+    ctx.fillRect(0,0,W,H);
+  }
+
+  // implosion overlay
+  if (G.gameOver){
+    const t = 1 - G.gameOverTimer/2.0;
+    ctx.fillStyle = `rgba(0,0,0,${clamp(t*0.7,0,0.7)})`;
+    ctx.fillRect(0,0,W,H);
+    // implosion rings
+    if (G.implosion < 1){
+      G.implosion += 0.02;
+      const r = 20 + G.implosion * 300;
+      ctx.strokeStyle = `rgba(180,80,80,${(1-G.implosion)*0.6})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sub.x - cam.x + cam.shakeX, sub.y - cam.y + cam.shakeY, r, 0, TAU);
+      ctx.stroke();
+    }
+  }
+
+  // HUD
+  drawHUD();
+}
+
+// draw cave rock fill
+function drawCaveRock(){
+  const cam = G.camera;
+  const step = 12;
+  const startX = cam.x - 100;
+  const endX = cam.x + W + 100;
+
+  // upper rock
+  ctx.beginPath();
+  ctx.moveTo(-100, -100);
+  for (let x=startX; x<=endX; x+=step){
+    const sx = x - cam.x + cam.shakeX;
+    const sy = caveTop(x) - cam.y + cam.shakeY;
+    ctx.lineTo(sx, sy);
+  }
+  ctx.lineTo(W+100, -100);
+  ctx.closePath();
+  ctx.fillStyle = '#010203';
+  ctx.fill();
+
+  // lower rock
+  ctx.beginPath();
+  ctx.moveTo(-100, H+100);
+  for (let x=startX; x<=endX; x+=step){
+    const sx = x - cam.x + cam.shakeX;
+    const sy = caveBottom(x) - cam.y + cam.shakeY;
+    ctx.lineTo(sx, sy);
+  }
+  ctx.lineTo(W+100, H+100);
+  ctx.closePath();
+  ctx.fillStyle = '#010203';
+  ctx.fill();
+
+  // subtle rock texture (very dark)
+  ctx.save();
+  ctx.globalAlpha = 0.06;
+  ctx.strokeStyle = '#0a1a1a';
+  ctx.lineWidth = 1;
+  for (let x=startX; x<=endX; x+=step*3){
+    const sx = x - cam.x + cam.shakeX;
+    const topY = caveTop(x) - cam.y + cam.shakeY;
+    const botY = caveBottom(x) - cam.y + cam.shakeY;
+    ctx.beginPath();
+    ctx.moveTo(sx, topY);
+    ctx.lineTo(sx + 20, topY - 30);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(sx, botY);
+    ctx.lineTo(sx + 20, botY + 30);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// compute sonar intensity at a boundary point
+function sonarIntensityAt(x,y){
+  let maxI = 0;
+  for (const p of G.pulses){
+    const d = dist(p.x,p.y,x,y);
+    const radius = p.age * p.speed;
+    if (d <= radius && d > radius - 30){
+      const timeSince = p.age - d / p.speed;
+      if (timeSince >= 0 && timeSince < 3.0){
+        const i = 1 - timeSince/3.0;
+        if (i > maxI) maxI = i;
+      }
+    }
+  }
+  return maxI;
+}
+
+// draw sonar-lit boundary segments
+function drawSonarBoundary(){
+  const cam = G.camera;
+  const step = 10;
+  const startX = cam.x - 100;
+  const endX = cam.x + W + 100;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+
+  // upper boundary
+  for (let x=startX; x<endX; x+=step){
+    const x2 = x + step;
+    const y1 = caveTop(x), y2 = caveTop(x2);
+    const mx = (x+x2)/2, my = (y1+y2)/2;
+    const inten = sonarIntensityAt(mx,my);
+    if (inten > 0.01){
+      const s1 = worldToScreen(x,y1);
+      const s2 = worldToScreen(x2,y2);
+      ctx.strokeStyle = `rgba(80,255,220,${inten*0.9})`;
+      ctx.lineWidth = 1.5 + inten*2;
+      ctx.shadowColor = 'rgba(60,255,220,0.9)';
+      ctx.shadowBlur = 12 * inten;
+      ctx.beginPath();
+      ctx.moveTo(s1.x, s1.y);
+      ctx.lineTo(s2.x, s2.y);
+      ctx.stroke();
+    }
+  }
+  // lower boundary
+  for (let x=startX; x<endX; x+=step){
+    const x2 = x + step;
+    const y1 = caveBottom(x), y2 = caveBottom(x2);
+    const mx = (x+x2)/2, my = (y1+y2)/2;
+    const inten = sonarIntensityAt(mx,my);
+    if (inten > 0.01){
+      const s1 = worldToScreen(x,y1);
+      const s2 = worldToScreen(x2,y2);
+      ctx.strokeStyle = `rgba(80,255,220,${inten*0.9})`;
+      ctx.lineWidth = 1.5 + inten*2;
+      ctx.shadowColor = 'rgba(60,255,220,0.9)';
+      ctx.shadowBlur = 12 * inten;
+      ctx.beginPath();
+      ctx.moveTo(s1.x, s1.y);
+      ctx.lineTo(s2.x, s2.y);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// draw headlight cone with visibility polygon
+function drawHeadlight(){
+  const sub = G.sub;
+  const cam = G.camera;
+  const sx = sub.x - cam.x + cam.shakeX;
+  const sy = sub.y - cam.y + cam.shakeY;
+
+  const halfAngle = 0.48;
+  const range = 520;
+  const rays = 26;
+
+  // build visibility polygon by raycasting
+  const points = [];
+  for (let i=0;i<=rays;i++){
+    const a = sub.angle - halfAngle + (i/rays)*halfAngle*2;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    let hitX = sub.x + dx*range;
+    let hitY = sub.y + dy*range;
+    let hit = false;
+    // step along ray
+    const steps = 70;
+    for (let s=1;s<=steps;s++){
+      const t = s/steps;
+      const px = sub.x + dx*range*t;
+      const py = sub.y + dy*range*t;
+      if (!inCave(px,py,0)){
+        // interpolate back to boundary
+        const t0 = (s-1)/steps;
+        const t1 = s/steps;
+        // binary search for boundary
+        let lo = t0, hi = t1;
+        for (let k=0;k<5;k++){
+          const mid = (lo+hi)/2;
+          const mx = sub.x + dx*range*mid;
+          const my = sub.y + dy*range*mid;
+          if (inCave(mx,my,0)) lo = mid; else hi = mid;
+        }
+        hitX = sub.x + dx*range*lo;
+        hitY = sub.y + dy*range*lo;
+        hit = true;
+        break;
+      }
+    }
+    points.push({ x: hitX, y: hitY, hit });
+  }
+
+  // draw light polygon
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  for (const p of points){
+    const s = worldToScreen(p.x,p.y);
+    ctx.lineTo(s.x, s.y);
+  }
+  ctx.closePath();
+  ctx.clip();
+
+  const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, range);
+  g.addColorStop(0, 'rgba(120,220,210,0.22)');
+  g.addColorStop(0.35, 'rgba(60,160,150,0.10)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(sx-range, sy-range, range*2, range*2);
+  ctx.restore();
+
+  // light the rock boundary segments that are within the cone and visible
+  const cam2 = G.camera;
+  const step = 8;
+  const startX = cam2.x - 100;
+  const endX = cam2.x + W + 100;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+
+  function lightBoundarySegment(x1,y1,x2,y2){
+    const mx = (x1+x2)/2, my = (y1+y2)/2;
+    const dx = mx - sub.x, dy = my - sub.y;
+    const d = Math.hypot(dx,dy);
+    if (d > range) return;
+    const a = Math.atan2(dy,dx);
+    const off = Math.abs(angDiff(sub.angle, a));
+    if (off > halfAngle) return;
+    if (!lineOfSight(sub.x, sub.y, mx, my)) return;
+    const inten = (1 - d/range) * (1 - off/halfAngle);
+    if (inten <= 0.02) return;
+    const s1 = worldToScreen(x1,y1);
+    const s2 = worldToScreen(x2,y2);
+    ctx.strokeStyle = `rgba(180,240,220,${inten*0.55})`;
+    ctx.lineWidth = 1.2 + inten*1.8;
+    ctx.shadowColor = 'rgba(140,255,230,0.8)';
+    ctx.shadowBlur = 8 * inten;
+    ctx.beginPath();
+    ctx.moveTo(s1.x, s1.y);
+    ctx.lineTo(s2.x, s2.y);
+    ctx.stroke();
+  }
+
+  for (let x=startX; x<endX; x+=step){
+    const x2 = x + step;
+    lightBoundarySegment(x, caveTop(x), x2, caveTop(x2));
+    lightBoundarySegment(x, caveBottom(x), x2, caveBottom(x2));
+  }
+  ctx.restore();
+}
+
+// draw sonar rings
+function drawSonarRings(){
+  const cam = G.camera;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of G.pulses){
+    const r = p.age * p.speed;
+    if (r > 2000) continue;
+    const alpha = clamp(1 - p.age/p.maxAge, 0, 1) * 0.35;
+    const s = worldToScreen(p.x,p.y);
+    ctx.strokeStyle = `rgba(80,255,220,${alpha})`;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = 'rgba(60,255,220,0.8)';
+    ctx.shadowBlur = 15;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r, 0, TAU);
+    ctx.stroke();
+    // inner faint ring
+    ctx.strokeStyle = `rgba(80,255,220,${alpha*0.4})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r*0.92, 0, TAU);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// draw submarine
+function drawSubmarine(){
+  const sub = G.sub;
+  const cam = G.camera;
+  const s = worldToScreen(sub.x, sub.y);
+  const a = sub.angle;
+
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(a);
+
+  // damage cracks
+  if (sub.damage > 0.1){
+    ctx.strokeStyle = `rgba(255,80,60,${sub.damage*0.7})`;
+    ctx.lineWidth = 1;
+    for (let i=0;i<3;i++){
+      const ang = i*2.1 + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang)*8, Math.sin(ang)*8);
+      ctx.lineTo(Math.cos(ang)*18, Math.sin(ang)*18);
+      ctx.stroke();
+    }
+  }
+
+  // body glow
+  ctx.shadowColor = 'rgba(80,200,200,0.5)';
+  ctx.shadowBlur = 12;
+
+  // hull
+  ctx.fillStyle = '#1a2a2a';
+  ctx.strokeStyle = '#3a6a6a';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(0,0,20,10,0,0,TAU);
+  ctx.fill();
+  ctx.stroke();
+
+  // cockpit
+  ctx.fillStyle = 'rgba(120,220,220,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(8,0,6,4,0,0,TAU);
+  ctx.fill();
+
+  // propeller
+  const propAngle = sub.prop;
+  ctx.strokeStyle = '#6a9a9a';
+  ctx.lineWidth = 2;
+  for (let i=0;i<3;i++){
+    const pa = propAngle + i*TAU/3;
+    ctx.beginPath();
+    ctx.moveTo(-18,0);
+    ctx.lineTo(-18 + Math.cos(pa)*8, Math.sin(pa)*8);
+    ctx.stroke();
+  }
+
+  // headlight source
+  ctx.fillStyle = 'rgba(180,255,240,0.9)';
+  ctx.beginPath();
+  ctx.arc(18,0,2.5,0,TAU);
+  ctx.fill();
+
+  ctx.restore();
+
+  // bubbles trail is drawn separately
+}
+
+// draw pearls
+function drawPearls(){
+  const cam = G.camera;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of G.pearls){
+    const s = worldToScreen(p.x,p.y);
+    if (s.x < -50 || s.x > W+50 || s.y < -50 || s.y > H+50) continue;
+    const pulse = 0.7 + 0.3*Math.sin(p.phase);
+    ctx.shadowColor = 'rgba(255,220,120,0.9)';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = `rgba(255,240,180,${0.8*pulse})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, p.r, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${0.9*pulse})`;
+    ctx.beginPath();
+    ctx.arc(s.x-1, s.y-1, p.r*0.4, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// draw mines
+function drawMines(){
+  const cam = G.camera;
+  ctx.save();
+  for (const m of G.mines){
+    const s = worldToScreen(m.x,m.y);
+    if (s.x < -50 || s.x > W+50 || s.y < -50 || s.y > H+50) continue;
+    // body
+    ctx.fillStyle = '#2a1a1a';
+    ctx.strokeStyle = '#5a2a2a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, m.r, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    // spikes
+    ctx.strokeStyle = '#7a3a3a';
+    for (let i=0;i<8;i++){
+      const a = i*TAU/8 + m.phase;
+      ctx.beginPath();
+      ctx.moveTo(s.x + Math.cos(a)*m.r, s.y + Math.sin(a)*m.r);
+      ctx.lineTo(s.x + Math.cos(a)*(m.r+5), s.y + Math.sin(a)*(m.r+5));
+      ctx.stroke();
+    }
+    // blinking red light
+    const blink = 0.5 + 0.5*Math.sin(m.blink);
+    ctx.shadowColor = `rgba(255,40,40,${blink})`;
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = `rgba(255,${40+blink*80},${40+blink*80},${0.6+blink*0.4})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 2.5, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// draw jellyfish
+function drawJellies(){
+  const cam = G.camera;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const j of G.jellies){
+    const s = worldToScreen(j.x,j.y);
+    if (s.x < -80 || s.x > W+80 || s.y < -80 || s.y > H+80) continue;
+    const pulse = 0.5 + 0.5*Math.sin(j.pulse);
+    const r = j.r * (1 + pulse*0.15);
+    // bell
+    ctx.shadowColor = 'rgba(180,80,255,0.8)';
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = `rgba(150,80,220,${0.25+pulse*0.25})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r, Math.PI, 0);
+    ctx.fill();
+    // tentacles
+    ctx.strokeStyle = `rgba(180,100,255,${0.3+pulse*0.3})`;
+    ctx.lineWidth = 1.5;
+    for (let i=0;i<5;i++){
+      const tx = s.x + (i-2)*r*0.35;
+      ctx.beginPath();
+      ctx.moveTo(tx, s.y);
+      ctx.quadraticCurveTo(
+        tx + Math.sin(gameTime*2 + i)*6,
+        s.y + r*1.2,
+        tx + Math.sin(gameTime*2 + i + 1)*10,
+        s.y + r*2.0
+      );
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// draw creatures (only when sonar hits them)
+function drawCreatures(){
+  const cam = G.camera;
+  ctx.save();
+  for (const c of G.creatures){
+    // check sonar intensity at creature center
+    const inten = sonarIntensityAt(c.x, c.y);
+    if (inten <= 0.01) continue;
+    const s = worldToScreen(c.x,c.y);
+    if (s.x < -c.size*2 || s.x > W + c.size*2) continue;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.globalAlpha = inten * 0.6;
+    ctx.strokeStyle = 'rgba(100,180,200,0.8)';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = 'rgba(80,200,220,0.8)';
+    ctx.shadowBlur = 15;
+    // giant creature silhouette
+    ctx.beginPath();
+    ctx.ellipse(0,0,c.size*0.5,c.size*0.18,0,0,TAU);
+    ctx.stroke();
+    // head
+    ctx.beginPath();
+    ctx.arc(c.size*0.45, 0, c.size*0.12, 0, TAU);
+    ctx.stroke();
+    // tail
+    ctx.beginPath();
+    ctx.moveTo(-c.size*0.5,0);
+    ctx.quadraticCurveTo(-c.size*0.7, -c.size*0.2, -c.size*0.8, 0);
+    ctx.quadraticCurveTo(-c.size*0.7, c.size*0.2, -c.size*0.5,0);
+    ctx.stroke();
+    // fins
+    for (let i=0;i<4;i++){
+      const fx = -c.size*0.2 + i*c.size*0.15;
+      ctx.beginPath();
+      ctx.moveTo(fx, -c.size*0.1);
+      ctx.lineTo(fx+10, -c.size*0.3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(fx, c.size*0.1);
+      ctx.lineTo(fx+10, c.size*0.3);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// draw particles
+function drawParticles(){
+  const cam = G.camera;
+  const sub = G.sub;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of G.particles){
+    const s = worldToScreen(p.x,p.y);
+    if (s.x < -20 || s.x > W+20 || s.y < -20 || s.y > H+20) continue;
+    // check headlight
+    let lit = 0;
+    const dx = p.x - sub.x, dy = p.y - sub.y;
+    const d = Math.hypot(dx,dy);
+    if (d < 520){
+      const a = Math.atan2(dy,dx);
+      const off = Math.abs(angDiff(sub.angle, a));
+      if (off < 0.48 && lineOfSight(sub.x, sub.y, p.x, p.y)){
+        lit = (1 - d/520) * (1 - off/0.48);
+      }
+    }
+    // sonar light
+    let sonar = 0;
+    for (const pulse of G.pulses){
+      const pd = dist(pulse.x,pulse.y,p.x,p.y);
+      const radius = pulse.age * pulse.speed;
+      if (pd <= radius && pd > radius - 40){
+        const ts = pulse.age - pd/pulse.speed;
+        if (ts >= 0 && ts < 3) sonar = Math.max(sonar, 1 - ts/3);
+      }
+    }
+    const bright = Math.max(lit*0.8, sonar*0.5, p.bright*0.15);
+    if (bright > 0.02){
+      ctx.fillStyle = `rgba(160,230,220,${bright})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, p.size, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// draw torpedoes
+function drawTorpedoes(){
+  const cam = G.camera;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const t of G.torpedoes){
+    const s = worldToScreen(t.x,t.y);
+    ctx.fillStyle = 'rgba(255,220,150,0.9)';
+    ctx.shadowColor = 'rgba(255,200,100,0.9)';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 3, 0, TAU);
+    ctx.fill();
+    // trail
+    ctx.strokeStyle = 'rgba(255,180,80,0.3)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x - t.vx*0.03, s.y - t.vy*0.03);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// draw explosions
+function drawExplosions(){
+  const cam = G.camera;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const e of G.explosions){
+    const s = worldToScreen(e.x,e.y);
+    const t = e.age / e.maxAge;
+    const r = 10 + t * 120;
+    const alpha = (1-t) * 0.8;
+    const g = ctx.createRadialGradient(s.x,s.y,0,s.x,s.y,r);
+    g.addColorStop(0, `rgba(255,240,180,${alpha})`);
+    g.addColorStop(0.4, `rgba(255,140,60,${alpha*0.6})`);
+    g.addColorStop(1, 'rgba(255,60,20,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, r, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// draw rubble
+function drawRubble(){
+  const cam = G.camera;
+  ctx.save();
+  for (const r of G.rubble){
+    const s = worldToScreen(r.x,r.y);
+    ctx.save();
+    ctx.translate(s.x,s.y);
+    ctx.rotate(r.rot);
+    ctx.fillStyle = `rgba(80,90,90,${r.life/r.maxLife})`;
+    ctx.fillRect(-r.r/2, -r.r/2, r.r, r.r);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// draw sparks
+function drawSparks(){
+  const cam = G.camera;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const s of G.sparks){
+    const p = worldToScreen(s.x,s.y);
+    ctx.fillStyle = `rgba(255,${150+Math.random()*100},80,${s.life/s.maxLife})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, s.r, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// draw bubbles
+function drawBubbles(){
+  const cam = G.camera;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(120,200,200,0.25)';
+  ctx.lineWidth = 1;
+  for (const b of G.bubbles){
+    const s = worldToScreen(b.x,b.y);
+    if (s.x < -20 || s.x > W+20 || s.y < -20 || s.y > H+20) continue;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, b.r, 0, TAU);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// HUD
+function drawHUD(){
+  const pad = 18;
+  const x = pad;
+  const y = pad;
+
+  ctx.save();
+  // panel
+  ctx.fillStyle = 'rgba(0,20,20,0.55)';
+  ctx.strokeStyle = 'rgba(80,200,200,0.25)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, 210, 120, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  // score
+  ctx.fillStyle = 'rgba(140,255,240,0.9)';
+  ctx.font = '12px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('SCORE', x+10, y+18);
+  ctx.font = '16px monospace';
+  ctx.fillText(String(G.score).padStart(6,'0'), x+10, y+36);
+
+  // depth
+  ctx.font = '12px monospace';
+  ctx.fillStyle = 'rgba(140,255,240,0.7)';
+  ctx.fillText('DEPTH', x+10, y+54);
+  ctx.font = '16px monospace';
+  ctx.fillText(String(Math.floor(G.depth)).padStart(5,'0') + 'm', x+10, y+72);
+
+  // hull bar
+  ctx.font = '12px monospace';
+  ctx.fillStyle = 'rgba(140,255,240,0.7)';
+  ctx.fillText('HULL', x+10, y+90);
+  const hullW = 100;
+  const hullPct = G.sub.hull / G.sub.maxHull;
+  ctx.fillStyle = 'rgba(20,40,40,0.8)';
+  ctx.fillRect(x+50, y+82, hullW, 8);
+  ctx.fillStyle = hullPct > 0.5 ? 'rgba(80,255,180,0.9)' : hullPct > 0.25 ? 'rgba(255,220,80,0.9)' : 'rgba(255,80,80,0.9)';
+  ctx.fillRect(x+50, y+82, hullW*hullPct, 8);
+
+  // torpedoes
+  ctx.font = '12px monospace';
+  ctx.fillStyle = 'rgba(140,255,240,0.7)';
+  ctx.fillText('TORP', x+10, y+108);
+  for (let i=0;i<3;i++){
+    ctx.fillStyle = i < G.torpedoesLeft ? 'rgba(255,220,120,0.9)' : 'rgba(60,60,60,0.5)';
+    ctx.beginPath();
+    ctx.arc(x+55 + i*14, y+104, 4, 0, TAU);
+    ctx.fill();
+  }
+
+  // sonar screen (tiny round)
+  const sx = x + 170;
+  const sy = y + 60;
+  const sr = 32;
+  ctx.fillStyle = 'rgba(0,30,30,0.8)';
+  ctx.strokeStyle = 'rgba(80,255,220,0.4)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(sx, sy, sr, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+
+  // sweep line
+  const sweep = (gameTime * 2) % TAU;
+  ctx.strokeStyle = 'rgba(80,255,220,0.6)';
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(sx + Math.cos(sweep)*sr, sy + Math.sin(sweep)*sr);
+  ctx.stroke();
+
+  // blips
+  for (const p of G.pulses){
+    const d = dist(p.x,p.y,G.sub.x,G.sub.y);
+    const maxR = 600;
+    if (d < maxR){
+      const ang = Math.atan2(p.y-G.sub.y, p.x-G.sub.x);
+      const rr2 = d/maxR * sr;
+      ctx.fillStyle = 'rgba(80,255,220,0.8)';
+      ctx.beginPath();
+      ctx.arc(sx + Math.cos(ang)*rr2, sy + Math.sin(ang)*rr2, 1.5, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  // autopilot label
+  if (G.autopilot){
+    ctx.font = '10px monospace';
+    ctx.fillStyle = 'rgba(140,255,240,0.6)';
+    ctx.textAlign = 'right';
+    ctx.fillText('AUTOPILOT', x+200, y+116);
+  }
+
+  ctx.restore();
+}
+
+// ---------- main loop ----------
+function frame(now){
+  const t = now / 1000;
+  let dt = t - lastTime;
+  lastTime = t;
+  if (dt > 0.1) dt = 0.1;
+  accumulator += dt;
+
+  let steps = 0;
+  while (accumulator >= STEP && steps < 5){
+    update(STEP);
+    accumulator -= STEP;
+    steps++;
+  }
+  if (steps === 5) accumulator = 0;
+
+  render();
+  requestAnimationFrame(frame);
+}
+
+// ---------- boot ----------
+resetGame();
+// give a first sonar ping after 0.5s so the cave is revealed quickly
+setTimeout(() => {
+  if (!G.gameOver) sendSonar();
+}, 500);
+
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

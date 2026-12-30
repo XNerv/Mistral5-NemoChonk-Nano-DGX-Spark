@@ -42,6 +42,6 @@ SPARK_PREFILL_CHUNK=${CHUNK:-16384} setsid nohup choom -n 900 -- "$BIN" --model 
 P=$!; echo $P > "$R/server.pid"; sleep 1
 setsid nohup "$HERE/memguard.sh" "$P" "${GUARD_MIN:-10}" > /dev/null 2>&1 < /dev/null &
 for i in $(seq 1 600); do
-  curl -sf -m 2 "http://127.0.0.1:$PORT/v1/models" > /dev/null && { echo "ready on :$PORT after $i s"; exit 0; }
-  [ -d "/proc/$P" ] || { echo "it died, end of $LOG:"; tail -20 "$LOG"; exit 1; }; sleep 1
+  curl -sf -m 2 "http://${HOST/#0.0.0.0/127.0.0.1}:$PORT/v1/models" > /dev/null && { echo "ready on :$PORT after $i s"; exit 0; }
+  [ -d /proc/$P ] || { echo "it died, end of $LOG:"; tail -20 "$LOG"; exit 1; }; sleep 1
 done; echo "not ready after 10 min, see $LOG"; exit 1

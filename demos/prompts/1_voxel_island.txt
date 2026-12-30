@@ -1,0 +1,28 @@
+Build a living voxel island that floats in the sky, as one self-contained HTML file. It will be recorded full screen at 1920x1080 for a video, so the picture matters more than anything else.
+
+TECH
+- One HTML file. Use Three.js 0.170.0 from unpkg through an import map ("three" and "three/addons/"). No other downloads: no images, models, fonts or sounds.
+- Build the world from cubes with InstancedMesh, one per material, so 20,000 or more voxels run at 60 frames per second. Give each cube a slightly different shade so flat areas never look flat.
+- Drive all movement from elapsed time, not from frame count.
+
+THE WORLD
+- A round island about 64 cubes wide with a tapered rock underside that hangs into the clouds. Rolling grass on top, a sand beach on one side, a snowy mountain on the other.
+- A river that starts at the mountain, runs across the island and pours off the edge as a waterfall. The water visibly flows, and the falling water breaks into mist cubes far below.
+- A small village of 6 to 8 different houses with pitched roofs, doors and windows, joined by a path with a bridge over the river. A windmill with turning blades. A lighthouse on the beach side with a sweeping light beam.
+- About 60 trees of at least three kinds, a crop field, a campfire with rising sparks.
+- Life: 8 small villagers who walk along the path, 5 sheep that wander on the grass, a flock of birds circling, and one hot air balloon drifting slowly around the island.
+
+THE DAY
+- One full day lasts 24 seconds and loops without a jump: golden morning, bright noon, orange sunset, deep blue night with stars and a moon, then dawn.
+- The sun really moves and casts soft shadows. Sky color, fog color, and light color all change together.
+- At night the windows, lanterns, campfire and lighthouse light up one after another, and fireflies appear near the trees. The village must be readable at night, never a black screen.
+
+CAMERA
+- Starts automatically. A slow, smooth orbit that also rises and dips, with one close pass over the village and one past the waterfall, always aimed at something interesting. It never goes through terrain. The path loops in 24 seconds with the day.
+- Dragging the mouse takes over the camera. Four seconds after release it glides back to the automatic path.
+
+FINISH
+- Tone mapping, soft shadows, light fog, and a few drifting voxel clouds below and around the island.
+- No text or buttons on screen. Resize correctly with the window.
+
+Start on a beautiful frame: the first thing seen is the whole island in morning light. Check your code for errors before you answer. Reply with the complete HTML file only.

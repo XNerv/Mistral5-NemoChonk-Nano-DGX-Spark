@@ -1,0 +1,27 @@
+Illustrate and animate a train ride through all four seasons using only SVG, CSS and a little plain JavaScript, as one self-contained HTML file. No canvas, no WebGL, no libraries, no images, no fonts to download. It will be recorded full screen at 1920x1080 for a video. It should look like a hand-designed animated poster, not like clip art.
+
+THE SHOT
+- A side view. A small vintage steam train stays near the middle of the frame while the world scrolls past it. The full journey is a seamless 32 second loop: spring, summer, autumn, winter, 8 seconds each, then spring again.
+- Seasons do not cut. The new season arrives from the right as the land scrolls in, while the sky, the light and the color of every layer blend over about 2 seconds.
+
+THE TRAIN, the star of the picture
+- A dark green locomotive with brass details, a coal car and three passenger cars in cream and red. The wheels turn at the right speed for the ground, and the connecting rods really follow the wheels.
+- Steam puffs leave the chimney in rhythm with the wheels, grow, drift back and fade.
+- Lit windows with silhouettes of passengers: one reading, a child waving, a dog looking out. The cars rock very slightly, each a moment after the one in front.
+
+THE WORLD, at least 6 depth layers that move at different speeds
+- Sky with sun and clouds, far mountains, hills, a middle layer with villages and trees, the track with sleepers and gravel, and a dark, soft foreground of plants that passes quickly.
+- Spring: blossom trees, falling petals, lambs in a field, a light rain shower that ends in a rainbow.
+- Summer: sunflower fields, a lake with sailboats and glittering light, a hot air balloon, swallows.
+- Autumn: red and gold forest, swirling leaves, a farmer's field with hay bales, low golden sun and long shadows. The train crosses a tall stone bridge with a river below.
+- Winter: snowy pines, falling snow at three depths, a village with glowing windows, skaters on a frozen pond, early dusk and a first few stars.
+
+STYLE
+- Flat shapes with careful gradients, a limited palette for each season that you choose with taste, soft grain or paper texture made with an SVG filter used sparingly so it stays smooth.
+- Build trees, houses and clouds from several varied designs. Repeats must not be obvious.
+- Nothing pops in or out on screen. Everything enters from the right edge and leaves at the left edge.
+
+FINISH
+- Starts by itself and fills the window at any size without black bars. No text or buttons on screen. Smooth at 60 frames per second: animate transform and opacity as much as possible.
+
+Check your code for errors before you answer. Reply with the complete HTML file only.

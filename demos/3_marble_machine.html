@@ -1,0 +1,1645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wooden Marble Machine</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0806; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------------------
+// Basic setup
+// ---------------------------------------------------------------------------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x120c08);
+scene.fog = new THREE.FogExp2(0x120c08, 0.018);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(12, 12, 18);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+// ---------------------------------------------------------------------------
+// Procedural textures
+// ---------------------------------------------------------------------------
+function makeWoodTexture(w = 512, h = 512) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  const grd = ctx.createLinearGradient(0, 0, w, h);
+  grd.addColorStop(0, '#6b3f1f'); grd.addColorStop(0.35, '#8a5528');
+  grd.addColorStop(0.6, '#5a3218'); grd.addColorStop(1, '#7a4a22');
+  ctx.fillStyle = grd; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 900; i++) {
+    const y = Math.random() * h;
+    const x = Math.random() * w;
+    const len = 20 + Math.random() * 160;
+    ctx.strokeStyle = `rgba(${30 + Math.random()*40},${15 + Math.random()*20},${5 + Math.random()*10},${0.05 + Math.random()*0.18})`;
+    ctx.lineWidth = 0.5 + Math.random() * 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.bezierCurveTo(x + len * 0.3, y + (Math.random()-0.5)*8, x + len * 0.7, y + (Math.random()-0.5)*8, x + len, y + (Math.random()-0.5)*4);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 30; i++) {
+    const x = Math.random() * w, y = Math.random() * h;
+    const r = 4 + Math.random() * 18;
+    ctx.strokeStyle = `rgba(20,10,4,${0.15 + Math.random()*0.2})`;
+    ctx.lineWidth = 1 + Math.random() * 2;
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.4, Math.random() * Math.PI, 0, Math.PI * 2); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBrassTexture(w = 256, h = 256) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  const grd = ctx.createLinearGradient(0, 0, w, h);
+  grd.addColorStop(0, '#b98a3a'); grd.addColorStop(0.4, '#e0b45a');
+  grd.addColorStop(0.7, '#8a5f22'); grd.addColorStop(1, '#c99a44');
+  ctx.fillStyle = grd; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 500; i++) {
+    ctx.strokeStyle = `rgba(255,230,160,${0.02 + Math.random()*0.08})`;
+    ctx.lineWidth = 0.5 + Math.random() * 1.5;
+    ctx.beginPath();
+    const y = Math.random() * h;
+    ctx.moveTo(0, y); ctx.lineTo(w, y + (Math.random()-0.5)*20); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const woodTex = makeWoodTexture();
+const brassTex = makeBrassTexture();
+
+const woodMat = new THREE.MeshStandardMaterial({
+  map: woodTex, color: 0x9a6a3a, roughness: 0.72, metalness: 0.05
+});
+const darkWoodMat = new THREE.MeshStandardMaterial({
+  map: woodTex, color: 0x5a3a1a, roughness: 0.8, metalness: 0.02
+});
+const brassMat = new THREE.MeshStandardMaterial({
+  map: brassTex, color: 0xd4a44a, roughness: 0.28, metalness: 0.92
+});
+const steelMat = new THREE.MeshStandardMaterial({
+  color: 0xb0b8c0, roughness: 0.18, metalness: 1.0
+});
+const ironMat = new THREE.MeshStandardMaterial({
+  color: 0x3a3a40, roughness: 0.55, metalness: 0.85
+});
+
+// ---------------------------------------------------------------------------
+// Environment map generated in code
+// ---------------------------------------------------------------------------
+function makeEnvironment() {
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x1a120c);
+
+  const addPanel = (color, intensity, pos, scale, rot) => {
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity) });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    mesh.position.copy(pos); mesh.scale.set(scale.x, scale.y, 1);
+    if (rot) mesh.rotation.copy(rot);
+    envScene.add(mesh);
+  };
+
+  // Warm key panel
+  addPanel(0xffb060, 4.0, new THREE.Vector3(6, 8, 6), new THREE.Vector2(8, 6),
+    new THREE.Euler(0, -Math.PI * 0.25, 0));
+  // Cool rim panel
+  addPanel(0x4060ff, 2.2, new THREE.Vector3(-8, 4, -6), new THREE.Vector2(6, 8),
+    new THREE.Euler(0, Math.PI * 0.3, 0));
+  // Soft top
+  addPanel(0xffe0b0, 1.6, new THREE.Vector3(0, 12, 0), new THREE.Vector2(10, 10),
+    new THREE.Euler(-Math.PI / 2, 0, 0));
+  // Floor bounce
+  addPanel(0x402010, 1.0, new THREE.Vector3(0, -4, 0), new THREE.Vector2(12, 12),
+    new THREE.Euler(Math.PI / 2, 0, 0));
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envRT = pmrem.fromScene(envScene, 0.04);
+  pmrem.dispose();
+  return envRT.texture;
+}
+const envMap = makeEnvironment();
+scene.environment = envMap;
+
+// ---------------------------------------------------------------------------
+// Lights
+// ---------------------------------------------------------------------------
+const keyLight = new THREE.DirectionalLight(0xffc080, 3.2);
+keyLight.position.set(8, 14, 10);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.left = -14;
+keyLight.shadow.camera.right = 14;
+keyLight.shadow.camera.top = 22;
+keyLight.shadow.camera.bottom = -4;
+keyLight.shadow.camera.near = 1;
+keyLight.shadow.camera.far = 50;
+keyLight.shadow.bias = -0.0005;
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0x4060ff, 1.6);
+rimLight.position.set(-10, 8, -8);
+scene.add(rimLight);
+
+const fillLight = new THREE.PointLight(0xffa060, 0.8, 30, 2);
+fillLight.position.set(0, 6, 8);
+scene.add(fillLight);
+
+// ---------------------------------------------------------------------------
+// Workbench
+// ---------------------------------------------------------------------------
+const bench = new THREE.Mesh(new THREE.BoxGeometry(14, 0.8, 8), darkWoodMat);
+bench.position.set(0, -0.4, 0);
+bench.receiveShadow = true;
+bench.castShadow = true;
+scene.add(bench);
+
+// Bench legs
+for (const x of [-5.5, 5.5]) for (const z of [-3, 3]) {
+  const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.5, 0.5), darkWoodMat);
+  leg.position.set(x, -2.1, z);
+  leg.castShadow = true; leg.receiveShadow = true;
+  scene.add(leg);
+}
+
+// ---------------------------------------------------------------------------
+// Machine frame / central post
+// ---------------------------------------------------------------------------
+const machineGroup = new THREE.Group();
+scene.add(machineGroup);
+
+// Central post
+const centralPost = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 18, 12), woodMat);
+centralPost.position.set(0, 9, 0);
+centralPost.castShadow = true; centralPost.receiveShadow = true;
+machineGroup.add(centralPost);
+
+// Base plinth
+const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.6, 2.6), darkWoodMat);
+plinth.position.set(0, 0.3, 0);
+plinth.castShadow = true; plinth.receiveShadow = true;
+machineGroup.add(plinth);
+
+// Top cap
+const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 0.4, 12), brassMat);
+topCap.position.set(0, 18.2, 0);
+topCap.castShadow = true;
+machineGroup.add(topCap);
+
+// Side frame posts (for visual support and structure)
+const frameMat = woodMat;
+for (const x of [-3.0, 3.0]) for (const z of [-1.2, 1.2]) {
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 18, 0.28), frameMat);
+  post.position.set(x, 9, z);
+  post.castShadow = true; post.receiveShadow = true;
+  machineGroup.add(post);
+}
+// Horizontal cross beams
+for (const y of [4, 8, 12, 16]) {
+  for (const z of [-1.2, 1.2]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.22, 0.22), frameMat);
+    beam.position.set(0, y, z);
+    beam.castShadow = true; beam.receiveShadow = true;
+    machineGroup.add(beam);
+  }
+  for (const x of [-3.0, 3.0]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 2.6), frameMat);
+    beam.position.set(x, y, 0);
+    beam.castShadow = true; beam.receiveShadow = true;
+    machineGroup.add(beam);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Path definitions
+// ---------------------------------------------------------------------------
+// We'll define a graph of segments. Each segment is a CatmullRomCurve3.
+// The marble moves along the curve. The curve is the center line of the rails.
+// We'll create rails offset from the center line.
+
+// Helper to create a curve from points
+function curveFromPoints(points, closed = false) {
+  const curve = new THREE.CatmullRomCurve3(points, closed, 'catmullrom', 0.5);
+  curve.arcLengthDivisions = 200;
+  return curve;
+}
+
+// We'll build the machine layout.
+// Coordinates: y up, x right, z forward.
+// Machine height ~18, width ~6 (x -3..3), depth ~4 (z -2..2).
+
+// --- Lift (left side) ---
+// A helical screw around a vertical shaft at x = -2.4, z = 0.
+// Bottom at y = 1.0, top at y = 17.0.
+const liftCenter = new THREE.Vector3(-2.4, 0, 0);
+const liftBottomY = 1.0;
+const liftTopY = 17.0;
+const liftTurns = 7;
+const liftRadius = 0.45;
+const liftPoints = [];
+for (let i = 0; i <= 200; i++) {
+  const t = i / 200;
+  const y = liftBottomY + t * (liftTopY - liftBottomY);
+  const angle = t * liftTurns * Math.PI * 2;
+  liftPoints.push(new THREE.Vector3(
+    liftCenter.x + Math.cos(angle) * liftRadius,
+    y,
+    liftCenter.z + Math.sin(angle) * liftRadius
+  ));
+}
+const liftCurve = curveFromPoints(liftPoints);
+
+// Lift entrance: from bottom tray to lift bottom
+const liftEntrancePoints = [
+  new THREE.Vector3(-1.0, 0.9, 1.2),
+  new THREE.Vector3(-1.8, 0.9, 0.8),
+  new THREE.Vector3(-2.4, 1.0, 0.45)
+];
+const liftEntranceCurve = curveFromPoints(liftEntrancePoints);
+
+// Lift exit: from lift top to gate
+const liftExitPoints = [
+  new THREE.Vector3(-2.4, 17.0, 0.45),
+  new THREE.Vector3(-1.8, 17.4, 0.2),
+  new THREE.Vector3(-0.8, 17.6, 0.0),
+  new THREE.Vector3(0.0, 17.6, 0.0)
+];
+const liftExitCurve = curveFromPoints(liftExitPoints);
+
+// --- Tipping gate at top center ---
+// Gate is at (0, 17.6, 0). It sends marbles left (Route A) or right (Route B).
+// We'll create a short segment for the gate itself.
+const gatePoints = [
+  new THREE.Vector3(0.0, 17.6, 0.0),
+  new THREE.Vector3(0.0, 17.5, 0.0),
+  new THREE.Vector3(0.0, 17.4, 0.0)
+];
+const gateCurve = curveFromPoints(gatePoints);
+
+// --- Route A: spiral around central post ---
+// Starts at left of gate (x = -0.5, y = 17.4) and spirals down around central post.
+// We'll make a helix with radius decreasing from 1.8 to 1.2, from y=17.0 down to y=10.0.
+const routeAStart = new THREE.Vector3(-0.6, 17.4, 0.0);
+const spiralPoints = [];
+const spiralTurns = 3.5;
+const spiralRadiusStart = 1.9;
+const spiralRadiusEnd = 1.2;
+const spiralTopY = 17.0;
+const spiralBottomY = 10.0;
+for (let i = 0; i <= 300; i++) {
+  const t = i / 300;
+  const y = spiralTopY - t * (spiralTopY - spiralBottomY);
+  const angle = Math.PI * 0.5 + t * spiralTurns * Math.PI * 2;
+  const r = spiralRadiusStart + (spiralRadiusEnd - spiralRadiusStart) * t;
+  spiralPoints.push(new THREE.Vector3(
+    Math.cos(angle) * r,
+    y,
+    Math.sin(angle) * r
+  ));
+}
+// Connect gate to spiral start
+const routeAConnectorPoints = [
+  new THREE.Vector3(-0.6, 17.4, 0.0),
+  new THREE.Vector3(-1.2, 17.2, 0.0),
+  new THREE.Vector3(-1.9, 17.0, 0.0),
+  spiralPoints[0]
+];
+const routeAConnectorCurve = curveFromPoints(routeAConnectorPoints);
+const spiralCurve = curveFromPoints(spiralPoints);
+
+// After spiral, loop-the-loop.
+// Loop is a vertical circle in the x-y plane, centered at (1.5, 9.0, 0), radius 1.0.
+// We'll create a curve that goes from spiral end to loop start, around the loop, and out.
+const loopCenter = new THREE.Vector3(1.5, 9.0, 0.0);
+const loopRadius = 1.0;
+const loopPoints = [];
+// Entry from spiral end to loop bottom
+const spiralEnd = spiralPoints[spiralPoints.length - 1];
+const loopBottom = new THREE.Vector3(loopCenter.x, loopCenter.y - loopRadius, loopCenter.z);
+const loopTop = new THREE.Vector3(loopCenter.x, loopCenter.y + loopRadius, loopCenter.z);
+const loopLeft = new THREE.Vector3(loopCenter.x - loopRadius, loopCenter.y, loopCenter.z);
+const loopRight = new THREE.Vector3(loopCenter.x + loopRadius, loopCenter.y, loopCenter.z);
+
+// Build a smooth path: from spiral end down to loop bottom, then around the loop (counter-clockwise?)
+// We want the marble to go up the loop. Let's go from bottom, up the right side, over the top, down the left side, and out.
+// Actually a loop-the-loop: marble enters at bottom, goes up one side, over the top, down the other side, and exits at bottom.
+// We'll make a full circle in the x-y plane.
+const loopPathPoints = [];
+// Entry from spiral end to loop bottom
+loopPathPoints.push(spiralEnd);
+loopPathPoints.push(new THREE.Vector3(loopCenter.x + 0.5, 9.8, 0.0));
+loopPathPoints.push(loopBottom);
+// Go up the right side
+for (let i = 0; i <= 60; i++) {
+  const a = -Math.PI / 2 + (i / 60) * Math.PI * 2; // start at bottom, go clockwise? 
+  // We want to go up the right side: from bottom (angle -PI/2) to right (0) to top (PI/2) to left (PI) to bottom (3PI/2)
+  // Actually angle -PI/2 is bottom. Increasing angle goes to 0 (right), PI/2 (top), PI (left), 3PI/2 (bottom).
+  const angle = -Math.PI / 2 + (i / 60) * Math.PI * 2;
+  loopPathPoints.push(new THREE.Vector3(
+    loopCenter.x + Math.cos(angle) * loopRadius,
+    loopCenter.y + Math.sin(angle) * loopRadius,
+    loopCenter.z
+  ));
+}
+// Exit from loop bottom to chimes
+const loopExit = new THREE.Vector3(loopCenter.x, loopCenter.y - loopRadius, loopCenter.z);
+const chimeStart = new THREE.Vector3(3.0, 8.0, 0.0);
+loopPathPoints.push(loopExit);
+loopPathPoints.push(new THREE.Vector3(2.5, 7.5, 0.0));
+loopPathPoints.push(chimeStart);
+
+const loopCurve = curveFromPoints(loopPathPoints);
+
+// Chimes: row of 8 small metal chimes along a path after the loop.
+// We'll create a straight-ish path from chimeStart to bottom tray.
+// The chimes will be placed along this path.
+const chimePathPoints = [];
+for (let i = 0; i <= 8; i++) {
+  const t = i / 8;
+  chimePathPoints.push(new THREE.Vector3(
+    3.0 + t * 1.5,
+    8.0 - t * 6.0,
+    0.0 + Math.sin(t * Math.PI) * 0.5
+  ));
+}
+const chimePathCurve = curveFromPoints(chimePathPoints);
+
+// Bottom tray: from chime path end to lift entrance
+const bottomTrayPoints = [
+  new THREE.Vector3(4.5, 2.0, 0.5),
+  new THREE.Vector3(3.0, 1.2, 1.0),
+  new THREE.Vector3(1.0, 0.9, 1.2),
+  new THREE.Vector3(-1.0, 0.9, 1.2)
+];
+const bottomTrayCurve = curveFromPoints(bottomTrayPoints);
+
+// --- Route B: zigzag of 6 ramps ---
+// Starts at right of gate (x = 0.6, y = 17.4) and goes right.
+// We'll create 6 ramps alternating direction, with small drops.
+// The zigzag will be in the x-y plane, z = 0.5.
+const routeBStart = new THREE.Vector3(0.6, 17.4, 0.0);
+const zigzagPoints = [];
+const zigzagStartY = 17.0;
+const zigzagEndY = 9.0;
+const zigzagSegments = 6;
+const zigzagWidth = 2.0;
+for (let i = 0; i <= zigzagSegments; i++) {
+  const t = i / zigzagSegments;
+  const y = zigzagStartY - t * (zigzagStartY - zigzagEndY);
+  const x = (i % 2 === 0) ? -1.5 : 1.5;
+  zigzagPoints.push(new THREE.Vector3(x, y, 0.5));
+}
+// Add connector from gate to zigzag start
+const routeBConnectorPoints = [
+  new THREE.Vector3(0.6, 17.4, 0.0),
+  new THREE.Vector3(1.0, 17.2, 0.2),
+  new THREE.Vector3(1.5, 17.0, 0.5),
+  zigzagPoints[0]
+];
+const routeBConnectorCurve = curveFromPoints(routeBConnectorPoints);
+const zigzagCurve = curveFromPoints(zigzagPoints);
+
+// After zigzag, funnel.
+// Funnel is at (0, 6.0, 0) maybe. We'll make a spiral descending into a central hole.
+// Funnel top at y=8.0, bottom at y=4.0, radius from 1.5 to 0.3.
+const funnelPoints = [];
+const funnelTurns = 4;
+const funnelTopY = 8.0;
+const funnelBottomY = 4.0;
+const funnelRadiusStart = 1.5;
+const funnelRadiusEnd = 0.3;
+const zigzagEnd = zigzagPoints[zigzagPoints.length - 1];
+const funnelTop = new THREE.Vector3(0.0, funnelTopY, 0.0);
+// Connector from zigzag end to funnel top
+const funnelConnectorPoints = [
+  zigzagEnd,
+  new THREE.Vector3(1.0, 8.5, 0.5),
+  new THREE.Vector3(0.5, 8.2, 0.2),
+  funnelTop
+];
+const funnelConnectorCurve = curveFromPoints(funnelConnectorPoints);
+for (let i = 0; i <= 200; i++) {
+  const t = i / 200;
+  const y = funnelTopY - t * (funnelTopY - funnelBottomY);
+  const angle = t * funnelTurns * Math.PI * 2;
+  const r = funnelRadiusStart + (funnelRadiusEnd - funnelRadiusStart) * t;
+  funnelPoints.push(new THREE.Vector3(
+    Math.cos(angle) * r,
+    y,
+    Math.sin(angle) * r
+  ));
+}
+const funnelCurve = curveFromPoints(funnelPoints);
+
+// After funnel, bucket wheel.
+// Bucket wheel at (0, 3.0, 0). We'll make a path that goes through the wheel area.
+// The wheel will be a visual object that rotates. The marble path will go over the wheel.
+// We'll create a short segment from funnel bottom to bottom tray.
+const bucketWheelCenter = new THREE.Vector3(0.0, 2.5, 0.0);
+const bucketWheelRadius = 1.0;
+const bucketWheelPoints = [];
+// From funnel bottom to bucket wheel top
+const funnelBottom = funnelPoints[funnelPoints.length - 1];
+bucketWheelPoints.push(funnelBottom);
+bucketWheelPoints.push(new THREE.Vector3(0.0, 3.8, 0.0));
+bucketWheelPoints.push(new THREE.Vector3(0.0, 3.0, 0.0));
+// Go around the wheel (visual path)
+for (let i = 0; i <= 40; i++) {
+  const a = Math.PI / 2 + (i / 40) * Math.PI * 1.5;
+  bucketWheelPoints.push(new THREE.Vector3(
+    bucketWheelCenter.x + Math.cos(a) * bucketWheelRadius,
+    bucketWheelCenter.y + Math.sin(a) * bucketWheelRadius,
+    bucketWheelCenter.z
+  ));
+}
+// Exit to bottom tray
+bucketWheelPoints.push(new THREE.Vector3(0.0, 1.5, 0.0));
+bucketWheelPoints.push(new THREE.Vector3(1.0, 1.0, 0.8));
+bucketWheelPoints.push(new THREE.Vector3(2.0, 0.9, 1.0));
+const bucketWheelCurve = curveFromPoints(bucketWheelPoints);
+
+// Merge both routes into bottom tray.
+// Route A ends at chimePath end (4.5, 2.0, 0.5). Route B ends at bucketWheel end (2.0, 0.9, 1.0).
+// We'll create a merge segment that goes from both to bottomTray start.
+// Actually bottomTrayCurve starts at (4.5, 2.0, 0.5) and goes to lift entrance.
+// So Route A can go directly to bottomTrayCurve.
+// Route B ends at (2.0, 0.9, 1.0). We need to connect to bottomTrayCurve.
+// We'll create a merge connector from bucketWheel end to bottomTray start.
+const mergePoints = [
+  new THREE.Vector3(2.0, 0.9, 1.0),
+  new THREE.Vector3(3.0, 1.0, 0.8),
+  new THREE.Vector3(4.0, 1.5, 0.6),
+  new THREE.Vector3(4.5, 2.0, 0.5)
+];
+const mergeCurve = curveFromPoints(mergePoints);
+
+// Now define the segment graph.
+// Each segment: { curve, next: [segmentIndices] or function, type: 'gravity'|'lift', length }
+const segments = [];
+function addSegment(curve, type = 'gravity') {
+  const length = curve.getLength();
+  const seg = { curve, length, type, index: segments.length };
+  segments.push(seg);
+  return seg.index;
+}
+
+// Build segments in order.
+// We'll create a graph with explicit next indices.
+// For branch at gate, we'll handle specially.
+
+const segLiftEntrance = addSegment(liftEntranceCurve, 'gravity');
+const segLift = addSegment(liftCurve, 'lift');
+const segLiftExit = addSegment(liftExitCurve, 'gravity');
+const segGate = addSegment(gateCurve, 'gravity');
+
+// Route A
+const segRouteAConnector = addSegment(routeAConnectorCurve, 'gravity');
+const segSpiral = addSegment(spiralCurve, 'gravity');
+const segLoop = addSegment(loopCurve, 'gravity');
+const segChimePath = addSegment(chimePathCurve, 'gravity');
+const segBottomTray = addSegment(bottomTrayCurve, 'gravity');
+
+// Route B
+const segRouteBConnector = addSegment(routeBConnectorCurve, 'gravity');
+const segZigzag = addSegment(zigzagCurve, 'gravity');
+const segFunnelConnector = addSegment(funnelConnectorCurve, 'gravity');
+const segFunnel = addSegment(funnelCurve, 'gravity');
+const segBucketWheel = addSegment(bucketWheelCurve, 'gravity');
+const segMerge = addSegment(mergeCurve, 'gravity');
+
+// Graph connections
+// Lift entrance -> lift -> lift exit -> gate
+segments[segLiftEntrance].next = [segLift];
+segments[segLift].next = [segLiftExit];
+segments[segLiftExit].next = [segGate];
+// Gate branches to Route A or B
+segments[segGate].next = [segRouteAConnector, segRouteBConnector];
+// Route A
+segments[segRouteAConnector].next = [segSpiral];
+segments[segSpiral].next = [segLoop];
+segments[segLoop].next = [segChimePath];
+segments[segChimePath].next = [segBottomTray];
+// Route B
+segments[segRouteBConnector].next = [segZigzag];
+segments[segZigzag].next = [segFunnelConnector];
+segments[segFunnelConnector].next = [segFunnel];
+segments[segFunnel].next = [segBucketWheel];
+segments[segBucketWheel].next = [segMerge];
+segments[segMerge].next = [segBottomTray];
+// Bottom tray -> lift entrance
+segments[segBottomTray].next = [segLiftEntrance];
+
+// We need to know which segment is the bottom tray and lift entrance for initialization.
+// We'll store them.
+
+const SEG = {
+  liftEntrance: segLiftEntrance,
+  lift: segLift,
+  liftExit: segLiftExit,
+  gate: segGate,
+  routeAConnector: segRouteAConnector,
+  spiral: segSpiral,
+  loop: segLoop,
+  chimePath: segChimePath,
+  bottomTray: segBottomTray,
+  routeBConnector: segRouteBConnector,
+  zigzag: segZigzag,
+  funnelConnector: segFunnelConnector,
+  funnel: segFunnel,
+  bucketWheel: segBucketWheel,
+  merge: segMerge
+};
+
+// ---------------------------------------------------------------------------
+// Build rails and supports for each segment
+// ---------------------------------------------------------------------------
+// We'll create two rails offset from the curve center by ±radius in the normal direction.
+// We'll also add wooden supports at intervals.
+// To avoid too many objects, we'll merge geometries where possible? But we can just add meshes.
+// There are about 15 segments. Each rail is a TubeGeometry with 200 segments. That's 30 tubes.
+// That's fine for performance.
+
+// Marble radius
+const MARBLE_RADIUS = 0.13;
+const RAIL_OFFSET = MARBLE_RADIUS * 0.95;
+const RAIL_RADIUS = 0.025;
+
+const railGroup = new THREE.Group();
+machineGroup.add(railGroup);
+
+function createRailsForCurve(curve, length) {
+  const segmentsCount = Math.max(20, Math.floor(length * 8));
+  const points = curve.getSpacedPoints(segmentsCount);
+  // Compute Frenet frames
+  const frames = curve.computeFrenetFrames(segmentsCount, false);
+  const rail1Points = [];
+  const rail2Points = [];
+  for (let i = 0; i <= segmentsCount; i++) {
+    const p = points[i];
+    const normal = frames.normals[i];
+    const binormal = frames.binormals[i];
+    // Offset in the normal direction (which is perpendicular to tangent)
+    // We want the two rails to be on either side of the marble.
+    // The normal and binormal are perpendicular to tangent. We can use normal for offset.
+    // Actually we want the rails to be on the sides, so offset along the binormal? 
+    // The marble sits between two rails. The rails should be offset perpendicular to the tangent and roughly horizontal.
+    // For a curve, the Frenet normal may twist. We can use a stable up vector to compute a side vector.
+    // Let's compute a side vector = tangent cross up, normalized. Then offset along side.
+    const tangent = curve.getTangentAt(i / segmentsCount);
+    const up = new THREE.Vector3(0, 1, 0);
+    let side = new THREE.Vector3().crossVectors(tangent, up);
+    if (side.lengthSq() < 0.001) side.set(1, 0, 0);
+    side.normalize();
+    // For vertical sections, side might be zero; use another reference.
+    if (Math.abs(side.y) > 0.9) {
+      side.set(1, 0, 0);
+    }
+    // Actually we want the rails to be on the sides, so offset along side.
+    // But the marble center is on the curve. The rails should be at the same height as the center? 
+    // If the rails are at the same height, the marble touches them at the sides. That's fine.
+    // However, for a loop, the "up" direction changes. We want the rails to be on the outside of the loop? 
+    // A real marble machine uses two rails that the marble rolls between. The rails are on either side of the marble.
+    // So the offset should be perpendicular to the tangent and roughly horizontal. 
+    // For a vertical loop, the rails would be on the left and right of the loop (in the z direction). 
+    // Our side vector computed as tangent cross up will be in the z direction for a loop in the x-y plane. 
+    // That's correct: the rails would be offset in z, so the marble rolls between them. 
+    // For a horizontal spiral, the tangent is mostly horizontal, so side vector is vertical? Wait:
+    // tangent (horizontal) cross up (vertical) = horizontal perpendicular. That's correct: rails on either side horizontally.
+    // For a vertical loop, tangent is vertical at the sides, so tangent cross up = 0. We need a fallback.
+    // If tangent is vertical, we can use the previous side vector or a fixed direction.
+    // Let's use a more robust method: compute the normal using the curve's Frenet frames, but we want the rails to be on the sides.
+    // Actually, for a marble rolling between two rails, the rails are always on the sides of the marble relative to the direction of travel.
+    // The "side" direction is perpendicular to the tangent and lies in the plane of the track. 
+    // For a track that is a curve in 3D, the side direction is not uniquely defined. 
+    // But we can use the Frenet normal or binormal. The binormal is perpendicular to both tangent and normal.
+    // For a planar curve, the binormal is constant (e.g., z-axis for a curve in x-y plane). 
+    // So using the binormal as the side offset would put the rails on either side in the z direction. 
+    // That means for a curve in the x-y plane, the rails are offset in z. The marble rolls between them. That's correct!
+    // For a horizontal spiral (in x-z plane), the binormal is vertical (y). So the rails would be offset vertically. 
+    // That means the marble rolls between two rails that are above and below it? That's not right; it should be left and right.
+    // Wait: if the curve is in the x-z plane (horizontal), the tangent is horizontal. The binormal (tangent cross normal) will be vertical. 
+    // If we offset along the binormal, the rails are above and below the marble. The marble would sit on top of the lower rail and under the upper rail? That's not a typical marble run.
+    // A typical marble run has two rails that are side-by-side horizontally. So the offset should be horizontal.
+    // For a horizontal curve, the side direction should be horizontal and perpendicular to the tangent. That is the normal (if the curve is in the x-z plane, the normal is vertical? Actually Frenet normal for a horizontal curve is vertical? Let's check: tangent in x-z plane, normal is in the plane of curvature, which is horizontal? No, for a curve in the x-z plane, the curvature vector is in the x-z plane, so the normal is in the x-z plane. The binormal is vertical. So the normal is horizontal. So offsetting along the normal gives horizontal rails. Good.
+    // For a vertical loop (in x-y plane), the normal is in the x-y plane, the binormal is z. Offsetting along the normal gives rails in the x-y plane, which means they are on the inside/outside of the loop, not on the sides. That's wrong.
+    // So we need a consistent "side" direction that is horizontal (or perpendicular to gravity) as much as possible.
+    // The best approach: compute the side vector as tangent cross up (world up). This gives a horizontal vector perpendicular to the tangent. 
+    // For a horizontal curve, tangent cross up is horizontal and perpendicular to tangent. Good.
+    // For a vertical loop, tangent is vertical at the sides, so tangent cross up is zero. We need a fallback.
+    // In a vertical loop, the marble is rolling on the inside of the loop. The rails should be on the left and right of the loop (in z direction). 
+    // So for a vertical loop, the side direction should be z. 
+    // We can use a heuristic: if the tangent is nearly vertical, use the z-axis as the side direction. 
+    // More generally, we can use the curve's binormal if the tangent is vertical, otherwise tangent cross up.
+    // Let's implement: 
+    //   side = tangent cross up
+    //   if side.lengthSq() < 0.01, side = binormal (from Frenet frames)
+    //   normalize side.
+    // This should give a reasonable side direction.
+  }
+  // Let's implement the robust side computation.
+  const rail1Pts = [];
+  const rail2Pts = [];
+  for (let i = 0; i <= segmentsCount; i++) {
+    const t = i / segmentsCount;
+    const p = curve.getPointAt(t);
+    const tangent = curve.getTangentAt(t);
+    const up = new THREE.Vector3(0, 1, 0);
+    let side = new THREE.Vector3().crossVectors(tangent, up);
+    if (side.lengthSq() < 0.01) {
+      // Use binormal from Frenet frames
+      const frames = curve.computeFrenetFrames(segmentsCount, false);
+      side.copy(frames.binormals[i]);
+    }
+    side.normalize();
+    // Offset
+    const offset1 = side.clone().multiplyScalar(RAIL_OFFSET);
+    const offset2 = side.clone().multiplyScalar(-RAIL_OFFSET);
+    rail1Pts.push(p.clone().add(offset1));
+    rail2Pts.push(p.clone().add(offset2));
+  }
+  // Create tube geometries
+  const rail1Curve = new THREE.CatmullRomCurve3(rail1Pts);
+  const rail2Curve = new THREE.CatmullRomCurve3(rail2Pts);
+  const tube1 = new THREE.TubeGeometry(rail1Curve, segmentsCount, RAIL_RADIUS, 6, false);
+  const tube2 = new THREE.TubeGeometry(rail2Curve, segmentsCount, RAIL_RADIUS, 6, false);
+  const mesh1 = new THREE.Mesh(tube1, brassMat);
+  const mesh2 = new THREE.Mesh(tube2, brassMat);
+  mesh1.castShadow = true; mesh2.castShadow = true;
+  mesh1.receiveShadow = true; mesh2.receiveShadow = true;
+  railGroup.add(mesh1, mesh2);
+}
+
+for (let i = 0; i < segments.length; i++) {
+  createRailsForCurve(segments[i].curve, segments[i].length);
+}
+
+// ---------------------------------------------------------------------------
+// Wooden supports for rails
+// ---------------------------------------------------------------------------
+// We'll add supports at intervals along each segment.
+// For each segment, sample points at regular intervals.
+// For each support point, create a wooden beam from the path point down to the nearest frame member.
+// To keep it simple, we'll create a vertical wooden post from the path point down to the workbench (y=0).
+// But that might be too many and intersect other paths. 
+// Instead, we'll attach supports to the central post or the side frame.
+// Since the central post is at x=0,z=0, we can create a horizontal beam from the central post to the path point.
+// For paths far from the center, this beam will be long. But it's a giant machine, so it's okay.
+// We'll add supports every ~2 units along each segment.
+// To avoid supports in the way of marbles, we'll offset them slightly to the side.
+// Actually, the rails are at the sides of the marble. We can attach a support to one of the rails.
+// We'll create a small wooden block at the path point, and a beam from the central post to that block.
+// This ensures the path is supported.
+const supportGroup = new THREE.Group();
+machineGroup.add(supportGroup);
+
+function addSupportsForCurve(curve, length) {
+  const count = Math.max(1, Math.floor(length / 2.0));
+  for (let i = 1; i < count; i++) {
+    const t = i / count;
+    const p = curve.getPointAt(t);
+    // Find a point on the central post at the same y
+    const postPoint = new THREE.Vector3(0, p.y, 0);
+    // Create a beam from postPoint to p
+    const dir = new THREE.Vector3().subVectors(p, postPoint);
+    const dist = dir.length();
+    if (dist < 0.2) continue;
+    // Only add support if the path is not too close to the post (otherwise it's already supported)
+    if (dist < 0.5) continue;
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.08, 0.08), woodMat);
+    beam.position.copy(postPoint).add(dir.clone().multiplyScalar(0.5));
+    beam.lookAt(p);
+    beam.rotateY(Math.PI / 2); // align box's length with dir
+    // Actually BoxGeometry length is along x. We need to orient it.
+    // Use quaternion to align x-axis with dir.
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir.clone().normalize());
+    beam.quaternion.copy(quat);
+    beam.castShadow = true; beam.receiveShadow = true;
+    supportGroup.add(beam);
+    // Add a small block at the path end
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.15), darkWoodMat);
+    block.position.copy(p);
+    block.castShadow = true;
+    supportGroup.add(block);
+  }
+}
+
+for (let i = 0; i < segments.length; i++) {
+  addSupportsForCurve(segments[i].curve, segments[i].length);
+}
+
+// ---------------------------------------------------------------------------
+// Screw lift visual
+// ---------------------------------------------------------------------------
+// The lift curve is a helix. We'll create a central shaft and a helical screw blade.
+// The screw blade is a helical tube or a flat ribbon.
+// We'll create a helical ribbon using a custom geometry.
+// Simpler: create a series of small boxes along the helix to represent the screw thread.
+// Or use a TubeGeometry along a helix with a larger radius.
+// We'll create a helical tube around the lift center, slightly larger than the marble path.
+// The marble path is at radius 0.45. The screw blade can be at radius 0.55.
+// We'll create a helix curve at radius 0.55 and tube it.
+const screwPoints = [];
+for (let i = 0; i <= 300; i++) {
+  const t = i / 300;
+  const y = liftBottomY + t * (liftTopY - liftBottomY);
+  const angle = t * liftTurns * Math.PI * 2;
+  screwPoints.push(new THREE.Vector3(
+    liftCenter.x + Math.cos(angle) * (liftRadius + 0.1),
+    y,
+    liftCenter.z + Math.sin(angle) * (liftRadius + 0.1)
+  ));
+}
+const screwCurve = new THREE.CatmullRomCurve3(screwPoints);
+const screwTube = new THREE.TubeGeometry(screwCurve, 300, 0.06, 8, false);
+const screwMesh = new THREE.Mesh(screwTube, brassMat);
+screwMesh.castShadow = true;
+machineGroup.add(screwMesh);
+
+// Central shaft of lift
+const liftShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, liftTopY - liftBottomY, 12), steelMat);
+liftShaft.position.set(liftCenter.x, (liftTopY + liftBottomY) / 2, liftCenter.z);
+liftShaft.castShadow = true;
+machineGroup.add(liftShaft);
+
+// Lift support frame
+const liftFrame = new THREE.Mesh(new THREE.BoxGeometry(0.3, liftTopY - liftBottomY + 1, 0.3), woodMat);
+liftFrame.position.set(liftCenter.x - 0.8, (liftTopY + liftBottomY) / 2, liftCenter.z);
+liftFrame.castShadow = true;
+machineGroup.add(liftFrame);
+
+// Hand crank at bottom of lift
+const crankGroup = new THREE.Group();
+crankGroup.position.set(liftCenter.x - 1.2, 1.0, 0);
+machineGroup.add(crankGroup);
+// Crank shaft
+const crankShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 8), steelMat);
+crankShaft.rotation.z = Math.PI / 2;
+crankShaft.position.set(0.4, 0, 0);
+crankGroup.add(crankShaft);
+// Crank handle
+const crankHandle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.1), brassMat);
+crankHandle.position.set(0.8, 0.25, 0);
+crankGroup.add(crankHandle);
+// Crank knob
+const crankKnob = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), darkWoodMat);
+crankKnob.position.set(0.8, 0.5, 0);
+crankGroup.add(crankKnob);
+
+// Meshed gears driving the lift
+const gearGroup = new THREE.Group();
+gearGroup.position.set(liftCenter.x - 0.5, 1.5, 0);
+machineGroup.add(gearGroup);
+
+function createGear(radius, teeth, thickness) {
+  const shape = new THREE.Shape();
+  const innerR = radius * 0.8;
+  const outerR = radius;
+  const toothDepth = radius * 0.15;
+  const numTeeth = teeth;
+  for (let i = 0; i <= numTeeth * 2; i++) {
+    const a = (i / (numTeeth * 2)) * Math.PI * 2;
+    const r = (i % 2 === 0) ? outerR : innerR;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, radius * 0.3, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  geo.center();
+  const mesh = new THREE.Mesh(geo, brassMat);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+const gear1 = createGear(0.4, 12, 0.08);
+gear1.position.set(0, 0, 0);
+gearGroup.add(gear1);
+
+const gear2 = createGear(0.25, 8, 0.08);
+gear2.position.set(0.6, 0.2, 0);
+gearGroup.add(gear2);
+
+// Connect gears to lift shaft visually
+const gearShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.6, 8), steelMat);
+gearShaft.rotation.z = Math.PI / 2;
+gearShaft.position.set(0.3, 0.1, 0);
+gearGroup.add(gearShaft);
+
+// ---------------------------------------------------------------------------
+// Tipping gate visual
+// ---------------------------------------------------------------------------
+const gateGroup = new THREE.Group();
+gateGroup.position.set(0, 17.6, 0);
+machineGroup.add(gateGroup);
+// Gate pivot
+const gatePivot = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 8), steelMat);
+gatePivot.rotation.x = Math.PI / 2;
+gateGroup.add(gatePivot);
+// Gate flap
+const gateFlap = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.05, 0.4), brassMat);
+gateFlap.position.set(0.3, 0, 0);
+gateGroup.add(gateFlap);
+// Gate support
+const gateSupport = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.1), woodMat);
+gateSupport.position.set(0, -0.25, 0);
+gateGroup.add(gateSupport);
+
+// ---------------------------------------------------------------------------
+// Chimes (Route A)
+// ---------------------------------------------------------------------------
+// We'll place 8 chimes along the chimePathCurve.
+// The chimePathCurve goes from (3.0, 8.0, 0) to (4.5, 2.0, 0.5).
+// We'll place chimes at intervals along this curve.
+// Each chime is a small metal bar hanging from a support.
+// When a marble passes, the chime swings and flashes.
+const chimes = [];
+const chimeGroup = new THREE.Group();
+machineGroup.add(chimeGroup);
+
+for (let i = 0; i < 8; i++) {
+  const t = (i + 0.5) / 8;
+  const p = chimePathCurve.getPointAt(t);
+  // Create a small metal bar
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.4, 0.06), steelMat);
+  // Pivot at top
+  const pivot = new THREE.Group();
+  pivot.position.copy(p);
+  pivot.position.y += 0.3; // hang above the path
+  const barMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.4, 0.06), steelMat);
+  barMesh.position.y = -0.2;
+  barMesh.castShadow = true;
+  pivot.add(barMesh);
+  // Add a small emissive sphere to flash
+  const flashMat = new THREE.MeshStandardMaterial({
+    color: 0xffaa00, emissive: 0xffaa00, emissiveIntensity: 0, roughness: 0.2, metalness: 0.8
+  });
+  const flashSphere = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), flashMat);
+  flashSphere.position.y = -0.4;
+  pivot.add(flashSphere);
+  // Support bracket from central post to pivot
+  const postPoint = new THREE.Vector3(0, pivot.position.y, 0);
+  const dir = new THREE.Vector3().subVectors(pivot.position, postPoint);
+  const dist = dir.length();
+  if (dist > 0.2) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.06, 0.06), woodMat);
+    beam.position.copy(postPoint).add(dir.clone().multiplyScalar(0.5));
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir.clone().normalize());
+    beam.quaternion.copy(quat);
+    beam.castShadow = true;
+    chimeGroup.add(beam);
+  }
+  chimeGroup.add(pivot);
+  chimes.push({
+    pivot,
+    barMesh,
+    flashMat,
+    flashSphere,
+    swing: 0,
+    swingVel: 0,
+    flashTimer: 0,
+    triggered: false,
+    position: p.clone()
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Funnel visual
+// ---------------------------------------------------------------------------
+// The funnel is a spiral path. We'll create a funnel-shaped mesh around it.
+// A cone with a hole in the middle.
+// We'll use a LatheGeometry to create a funnel shape.
+const funnelProfile = [];
+for (let i = 0; i <= 20; i++) {
+  const t = i / 20;
+  const y = funnelTopY - t * (funnelTopY - funnelBottomY);
+  const r = funnelRadiusStart + (funnelRadiusEnd - funnelRadiusStart) * t;
+  funnelProfile.push(new THREE.Vector2(r, y));
+}
+const funnelGeo = new THREE.LatheGeometry(funnelProfile, 32);
+const funnelMesh = new THREE.Mesh(funnelGeo, new THREE.MeshStandardMaterial({
+  color: 0x8a5528, roughness: 0.6, metalness: 0.2, side: THREE.DoubleSide
+}));
+funnelMesh.castShadow = true; funnelMesh.receiveShadow = true;
+machineGroup.add(funnelMesh);
+
+// Funnel support (central post already supports it)
+// Add a rim
+const funnelRim = new THREE.Mesh(new THREE.TorusGeometry(funnelRadiusStart, 0.05, 8, 32), brassMat);
+funnelRim.rotation.x = Math.PI / 2;
+funnelRim.position.y = funnelTopY;
+machineGroup.add(funnelRim);
+
+// ---------------------------------------------------------------------------
+// Bucket wheel visual
+// ---------------------------------------------------------------------------
+const bucketWheelGroup = new THREE.Group();
+bucketWheelGroup.position.copy(bucketWheelCenter);
+machineGroup.add(bucketWheelGroup);
+
+// Wheel hub
+const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.4, 12), steelMat);
+wheelHub.rotation.x = Math.PI / 2;
+bucketWheelGroup.add(wheelHub);
+
+// Wheel rim
+const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(bucketWheelRadius, 0.06, 8, 32), brassMat);
+wheelRim.rotation.x = Math.PI / 2;
+bucketWheelGroup.add(wheelRim);
+
+// Buckets (8 around the wheel)
+const buckets = [];
+for (let i = 0; i < 8; i++) {
+  const a = (i / 8) * Math.PI * 2;
+  const bucket = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.2, 0.3), woodMat);
+  bucket.position.set(Math.cos(a) * bucketWheelRadius, Math.sin(a) * bucketWheelRadius, 0);
+  bucket.rotation.z = a;
+  bucket.castShadow = true;
+  bucketWheelGroup.add(bucket);
+  buckets.push(bucket);
+}
+
+// Wheel support frame
+const wheelSupport = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.0, 0.2), woodMat);
+wheelSupport.position.set(0, -1.0, 0);
+bucketWheelGroup.add(wheelSupport);
+
+// Connect wheel to central post
+const wheelBeam = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.1, 0.1), woodMat);
+wheelBeam.position.set(-0.5, 0, 0);
+bucketWheelGroup.add(wheelBeam);
+
+// ---------------------------------------------------------------------------
+// Bottom tray visual
+// ---------------------------------------------------------------------------
+// The bottom tray is a trough that rolls marbles back to the lift.
+// We'll create a curved trough using a TubeGeometry with a large radius? 
+// Or just use the rails and add a wooden trough underneath.
+// We'll create a wooden trough along the bottomTrayCurve.
+const trayPoints = bottomTrayCurve.getSpacedPoints(50);
+const trayCurve = new THREE.CatmullRomCurve3(trayPoints);
+const trayTube = new THREE.TubeGeometry(trayCurve, 50, 0.25, 8, false);
+const trayMesh = new THREE.Mesh(trayTube, woodMat);
+trayMesh.castShadow = true; trayMesh.receiveShadow = true;
+machineGroup.add(trayMesh);
+
+// Cut out the top of the tray? Not necessary, the marble rolls on rails above it.
+// The tray is just a visual support.
+
+// ---------------------------------------------------------------------------
+// Marbles
+// ---------------------------------------------------------------------------
+// 24 marbles in 6 colors.
+// We'll create 24 marbles with varying materials.
+// Some glass, some steel.
+// Colors: red, blue, green, yellow, purple, orange.
+const marbleColors = [
+  0xff3333, // red
+  0x3366ff, // blue
+  0x33ff66, // green
+  0xffdd33, // yellow
+  0xaa33ff, // purple
+  0xff8833  // orange
+];
+
+const marbles = [];
+const marbleGroup = new THREE.Group();
+machineGroup.add(marbleGroup);
+
+function createMarbleMaterial(color, isGlass) {
+  if (isGlass) {
+    return new THREE.MeshPhysicalMaterial({
+      color: color,
+      metalness: 0.0,
+      roughness: 0.05,
+      transmission: 0.9,
+      thickness: 0.5,
+      ior: 1.5,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+      envMap: envMap,
+      envMapIntensity: 1.5
+    });
+  } else {
+    return new THREE.MeshStandardMaterial({
+      color: color,
+      metalness: 1.0,
+      roughness: 0.1,
+      envMap: envMap,
+      envMapIntensity: 1.5
+    });
+  }
+}
+
+for (let i = 0; i < 24; i++) {
+  const color = marbleColors[i % 6];
+  const isGlass = (i % 3 !== 0); // 2/3 glass, 1/3 steel
+  const mat = createMarbleMaterial(color, isGlass);
+  const geo = new THREE.SphereGeometry(MARBLE_RADIUS, 24, 24);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  marbleGroup.add(mesh);
+  marbles.push({
+    mesh,
+    segment: 0,
+    distance: 0,
+    speed: 0,
+    radius: MARBLE_RADIUS,
+    spinAxis: new THREE.Vector3(1, 0, 0),
+    spinAngle: 0,
+    // For collision avoidance
+    lastSegment: -1
+  });
+}
+
+// Initialize marbles spread over the machine.
+// We'll distribute them across segments.
+// We want them already moving. We'll set initial speeds.
+// To avoid collisions at start, we'll space them out along each segment.
+// We'll assign marbles to segments in a round-robin fashion, but ensure they are not too close.
+// Actually, we can just place them at random positions along the graph and let the simulation settle.
+// But the requirement says "By the first frame marbles are already spread over the whole machine and moving."
+// So we'll manually place them.
+
+const initialAssignments = [
+  // Route A: spiral, loop, chimes
+  { seg: SEG.spiral, dist: 0.1 },
+  { seg: SEG.spiral, dist: 0.3 },
+  { seg: SEG.spiral, dist: 0.5 },
+  { seg: SEG.spiral, dist: 0.7 },
+  { seg: SEG.loop, dist: 0.2 },
+  { seg: SEG.loop, dist: 0.5 },
+  { seg: SEG.chimePath, dist: 0.1 },
+  { seg: SEG.chimePath, dist: 0.4 },
+  // Route B: zigzag, funnel, bucket wheel
+  { seg: SEG.zigzag, dist: 0.1 },
+  { seg: SEG.zigzag, dist: 0.3 },
+  { seg: SEG.zigzag, dist: 0.5 },
+  { seg: SEG.zigzag, dist: 0.7 },
+  { seg: SEG.funnel, dist: 0.2 },
+  { seg: SEG.funnel, dist: 0.5 },
+  { seg: SEG.bucketWheel, dist: 0.3 },
+  { seg: SEG.bucketWheel, dist: 0.6 },
+  // Lift and tray
+  { seg: SEG.lift, dist: 0.1 },
+  { seg: SEG.lift, dist: 0.3 },
+  { seg: SEG.lift, dist: 0.5 },
+  { seg: SEG.lift, dist: 0.7 },
+  { seg: SEG.lift, dist: 0.9 },
+  { seg: SEG.bottomTray, dist: 0.2 },
+  { seg: SEG.bottomTray, dist: 0.5 },
+  { seg: SEG.liftEntrance, dist: 0.5 }
+];
+
+for (let i = 0; i < 24; i++) {
+  const assign = initialAssignments[i];
+  const m = marbles[i];
+  m.segment = assign.seg;
+  m.distance = assign.dist * segments[assign.seg].length;
+  // Set initial speed based on segment type
+  if (segments[assign.seg].type === 'lift') {
+    m.speed = 2.5;
+  } else {
+    // Give a small initial speed to get moving
+    m.speed = 1.0 + Math.random() * 2.0;
+  }
+  // Set position
+  const t = m.distance / segments[assign.seg].length;
+  const p = segments[assign.seg].curve.getPointAt(t);
+  m.mesh.position.copy(p);
+  // Initial spin
+  m.spinAxis.set(1, 0, 0);
+  m.spinAngle = Math.random() * Math.PI * 2;
+}
+
+// ---------------------------------------------------------------------------
+// Dust particles
+// ---------------------------------------------------------------------------
+const dustCount = 400;
+const dustGeo = new THREE.BufferGeometry();
+const dustPositions = new Float32Array(dustCount * 3);
+const dustVelocities = [];
+for (let i = 0; i < dustCount; i++) {
+  dustPositions[i * 3 + 0] = (Math.random() - 0.5) * 20;
+  dustPositions[i * 3 + 1] = Math.random() * 20;
+  dustPositions[i * 3 + 2] = (Math.random() - 0.5) * 20;
+  dustVelocities.push(new THREE.Vector3(
+    (Math.random() - 0.5) * 0.02,
+    Math.random() * 0.01 + 0.005,
+    (Math.random() - 0.5) * 0.02
+  ));
+}
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+const dustMat = new THREE.PointsMaterial({
+  color: 0xffddaa,
+  size: 0.04,
+  transparent: true,
+  opacity: 0.5,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending
+});
+const dust = new THREE.Points(dustGeo, dustMat);
+scene.add(dust);
+
+// ---------------------------------------------------------------------------
+// Background shapes (softly blurred)
+// ---------------------------------------------------------------------------
+const bgGroup = new THREE.Group();
+scene.add(bgGroup);
+for (let i = 0; i < 15; i++) {
+  const geo = new THREE.BoxGeometry(
+    2 + Math.random() * 4,
+    1 + Math.random() * 3,
+    1 + Math.random() * 2
+  );
+  const mat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color().setHSL(0.08 + Math.random() * 0.05, 0.4, 0.1 + Math.random() * 0.1),
+    transparent: true,
+    opacity: 0.3
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(
+    (Math.random() - 0.5) * 30,
+    Math.random() * 20,
+    -10 - Math.random() * 20
+  );
+  mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+  bgGroup.add(mesh);
+}
+
+// ---------------------------------------------------------------------------
+// Physics simulation
+// ---------------------------------------------------------------------------
+const GRAVITY = 20.0;
+const FRICTION = 0.02;
+const MIN_SPACING = MARBLE_RADIUS * 2.2;
+const LIFT_SPEED = 2.5;
+
+let gateSide = 0; // 0 = left (Route A), 1 = right (Route B)
+let gateAngle = 0;
+let gateTargetAngle = 0;
+
+const fixedDt = 1 / 120;
+let accumulator = 0;
+let lastTime = performance.now();
+let simTime = 0;
+
+// Helper to get point on segment
+function getPointOnSegment(segIndex, distance) {
+  const seg = segments[segIndex];
+  const t = Math.min(1, Math.max(0, distance / seg.length));
+  return seg.curve.getPointAt(t);
+}
+
+function getTangentOnSegment(segIndex, distance) {
+  const seg = segments[segIndex];
+  const t = Math.min(1, Math.max(0, distance / seg.length));
+  return seg.curve.getTangentAt(t);
+}
+
+// Check if a segment has a marble near its entrance
+function isSegmentEntranceOccupied(segIndex) {
+  for (const m of marbles) {
+    if (m.segment === segIndex && m.distance < MIN_SPACING * 1.5) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Check if there is a marble ahead on the same segment
+function getAheadMarble(m) {
+  let closest = null;
+  let closestDist = Infinity;
+  for (const other of marbles) {
+    if (other === m) continue;
+    if (other.segment === m.segment) {
+      const gap = other.distance - m.distance;
+      if (gap > 0 && gap < closestDist) {
+        closestDist = gap;
+        closest = other;
+      }
+    }
+  }
+  return { marble: closest, gap: closestDist };
+}
+
+// Transfer marble to next segment
+function transferMarble(m, nextSegIndex) {
+  m.segment = nextSegIndex;
+  m.distance = 0;
+  // If next segment is lift, set speed to lift speed
+  if (segments[nextSegIndex].type === 'lift') {
+    m.speed = LIFT_SPEED;
+  } else {
+    // Keep some speed
+    m.speed = Math.max(m.speed, 0.5);
+  }
+}
+
+// Update a single marble
+function updateMarble(m, dt) {
+  const seg = segments[m.segment];
+  const t = m.distance / seg.length;
+  const tangent = seg.curve.getTangentAt(t);
+
+  if (seg.type === 'lift') {
+    // Lift carries marbles up at constant speed
+    m.speed = LIFT_SPEED;
+    // Check spacing ahead
+    const ahead = getAheadMarble(m);
+    if (ahead.marble && ahead.gap < MIN_SPACING) {
+      m.speed = Math.min(m.speed, ahead.marble.speed);
+      // Push back if too close
+      if (ahead.gap < MIN_SPACING * 0.8) {
+        m.distance -= (MIN_SPACING * 0.8 - ahead.gap);
+        if (m.distance < 0) {
+          // Move to previous segment? For lift, just clamp
+          m.distance = 0;
+        }
+      }
+    }
+    m.distance += m.speed * dt;
+    if (m.distance >= seg.length) {
+      // Try to transfer
+      const nextSegs = seg.next;
+      if (nextSegs && nextSegs.length > 0) {
+        const nextSeg = nextSegs[0];
+        if (!isSegmentEntranceOccupied(nextSeg)) {
+          transferMarble(m, nextSeg);
+        } else {
+          m.distance = seg.length; // wait at end
+          m.speed = 0;
+        }
+      }
+    }
+  } else {
+    // Gravity segment
+    // Acceleration along tangent: a = -g * tangent.y - friction * speed
+    const a = -GRAVITY * tangent.y - FRICTION * m.speed;
+    m.speed += a * dt;
+    // Clamp minimum speed to avoid stopping completely (except when waiting)
+    if (m.speed < 0.1) m.speed = 0.1;
+
+    // Check spacing ahead
+    const ahead = getAheadMarble(m);
+    if (ahead.marble && ahead.gap < MIN_SPACING) {
+      // Slow down to match the marble ahead
+      m.speed = Math.min(m.speed, ahead.marble.speed);
+      // If too close, push back
+      if (ahead.gap < MIN_SPACING * 0.9) {
+        m.distance -= (MIN_SPACING * 0.9 - ahead.gap);
+        if (m.distance < 0) {
+          // Move to previous segment if possible
+          // For simplicity, clamp to 0
+          m.distance = 0;
+        }
+      }
+    }
+
+    m.distance += m.speed * dt;
+
+    // Check end of segment
+    if (m.distance >= seg.length) {
+      const nextSegs = seg.next;
+      if (nextSegs && nextSegs.length > 0) {
+        let nextSeg;
+        if (nextSegs.length === 1) {
+          nextSeg = nextSegs[0];
+        } else {
+          // Branch at gate
+          if (m.segment === SEG.gate) {
+            // Toggle gate side
+            gateSide = 1 - gateSide;
+            gateTargetAngle = gateSide === 0 ? -0.4 : 0.4;
+            nextSeg = nextSegs[gateSide];
+          } else {
+            nextSeg = nextSegs[0];
+          }
+        }
+        // Check if next segment entrance is occupied
+        if (!isSegmentEntranceOccupied(nextSeg)) {
+          transferMarble(m, nextSeg);
+        } else {
+          m.distance = seg.length;
+          m.speed = 0;
+        }
+      }
+    }
+  }
+
+  // Update marble position and spin
+  const t2 = Math.min(1, Math.max(0, m.distance / seg.length));
+  const p = seg.curve.getPointAt(t2);
+  m.mesh.position.copy(p);
+
+  // Spin: rolling without slipping. Angular velocity = v / r.
+  // Axis = tangent cross up? Actually rolling axis is perpendicular to tangent and up.
+  // For a marble rolling on a track, the spin axis is perpendicular to the direction of motion and the normal.
+  // We can approximate: spin axis = tangent cross up (if tangent is horizontal, this is horizontal perpendicular).
+  // For a vertical loop, tangent is vertical, cross up is zero. Use binormal.
+  const up = new THREE.Vector3(0, 1, 0);
+  let spinAxis = new THREE.Vector3().crossVectors(tangent, up);
+  if (spinAxis.lengthSq() < 0.01) {
+    // Use binormal
+    const frames = seg.curve.computeFrenetFrames(1, false);
+    spinAxis.copy(frames.binormals[0]);
+  }
+  spinAxis.normalize();
+  const spinSpeed = m.speed / m.radius;
+  m.spinAngle += spinSpeed * dt;
+  m.mesh.quaternion.setFromAxisAngle(spinAxis, m.spinAngle);
+}
+
+// Update all marbles
+function updatePhysics(dt) {
+  for (const m of marbles) {
+    updateMarble(m, dt);
+  }
+  // Update gate animation
+  gateAngle += (gateTargetAngle - gateAngle) * 0.1;
+  gateFlap.rotation.z = gateAngle;
+}
+
+// ---------------------------------------------------------------------------
+// Chime interaction
+// ---------------------------------------------------------------------------
+function updateChimes(dt) {
+  for (const chime of chimes) {
+    // Check if any marble is near this chime
+    for (const m of marbles) {
+      const dist = m.mesh.position.distanceTo(chime.position);
+      if (dist < 0.35 && !chime.triggered) {
+        chime.triggered = true;
+        chime.swingVel = 5.0 + Math.random() * 2.0;
+        chime.flashTimer = 1.0;
+      }
+    }
+    // Swing physics (damped pendulum)
+    chime.swingVel += -chime.swing * 20.0 * dt;
+    chime.swingVel *= 0.98;
+    chime.swing += chime.swingVel * dt;
+    chime.pivot.rotation.z = chime.swing;
+
+    // Flash
+    if (chime.flashTimer > 0) {
+      chime.flashTimer -= dt;
+      chime.flashMat.emissiveIntensity = chime.flashTimer * 2.0;
+      chime.flashSphere.scale.setScalar(1 + chime.flashTimer * 0.5);
+    } else {
+      chime.flashMat.emissiveIntensity = 0;
+      chime.flashSphere.scale.setScalar(1);
+      chime.triggered = false;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bucket wheel rotation
+// ---------------------------------------------------------------------------
+let bucketWheelAngle = 0;
+function updateBucketWheel(dt) {
+  // Count marbles near the bucket wheel
+  let marblesNear = 0;
+  for (const m of marbles) {
+    if (m.segment === SEG.bucketWheel) {
+      marblesNear++;
+    }
+  }
+  // Rotate wheel proportional to marbles near
+  bucketWheelAngle += marblesNear * 0.5 * dt;
+  bucketWheelGroup.rotation.z = bucketWheelAngle;
+}
+
+// ---------------------------------------------------------------------------
+// Screw lift rotation
+// ---------------------------------------------------------------------------
+let liftScrewAngle = 0;
+function updateLiftScrew(dt) {
+  liftScrewAngle += LIFT_SPEED * dt * 2.0;
+  screwMesh.rotation.y = liftScrewAngle;
+  // Rotate gears
+  gear1.rotation.z = liftScrewAngle * 2.0;
+  gear2.rotation.z = -liftScrewAngle * 3.0;
+  // Rotate crank
+  crankGroup.rotation.x = liftScrewAngle * 2.0;
+}
+
+// ---------------------------------------------------------------------------
+// Camera system
+// ---------------------------------------------------------------------------
+const cameraTarget = new THREE.Vector3(0, 9, 0);
+const cameraPosition = new THREE.Vector3(12, 12, 18);
+
+// Camera loop: 30 seconds
+const CAMERA_LOOP_DURATION = 30.0;
+let cameraLoopTime = 0;
+let cameraMode = 'auto';
+let lastDragTime = -10;
+let dragStart = new THREE.Vector2();
+let dragCurrent = new THREE.Vector2();
+let isDragging = false;
+let dragOffset = new THREE.Vector2();
+
+// Camera keyframes for the 30s loop
+// We'll define a series of camera positions and targets, and interpolate.
+// The loop: 
+// 0-5s: slow reveal of whole machine (wide)
+// 5-12s: ride close behind one marble down the spiral and through the loop
+// 12-18s: funnel from above
+// 18-24s: bucket wheel
+// 24-30s: back out wide
+const cameraKeys = [
+  { time: 0, pos: new THREE.Vector3(14, 14, 20), target: new THREE.Vector3(0, 9, 0) },
+  { time: 5, pos: new THREE.Vector3(10, 12, 16), target: new THREE.Vector3(0, 9, 0) },
+  { time: 8, pos: new THREE.Vector3(-1, 15, 4), target: new THREE.Vector3(0, 14, 0) }, // near spiral
+  { time: 12, pos: new THREE.Vector3(3, 10, 3), target: new THREE.Vector3(1.5, 9, 0) }, // loop
+  { time: 15, pos: new THREE.Vector3(0, 12, 5), target: new THREE.Vector3(0, 6, 0) }, // funnel from above
+  { time: 18, pos: new THREE.Vector3(0, 6, 5), target: new THREE.Vector3(0, 2.5, 0) }, // bucket wheel
+  { time: 24, pos: new THREE.Vector3(8, 8, 12), target: new THREE.Vector3(0, 6, 0) },
+  { time: 30, pos: new THREE.Vector3(14, 14, 20), target: new THREE.Vector3(0, 9, 0) }
+];
+
+// Find camera keyframe interpolation
+function getCameraKeyframe(time) {
+  const t = time % CAMERA_LOOP_DURATION;
+  let k0 = cameraKeys[0];
+  let k1 = cameraKeys[cameraKeys.length - 1];
+  for (let i = 0; i < cameraKeys.length - 1; i++) {
+    if (t >= cameraKeys[i].time && t <= cameraKeys[i + 1].time) {
+      k0 = cameraKeys[i];
+      k1 = cameraKeys[i + 1];
+      break;
+    }
+  }
+  const alpha = (t - k0.time) / (k1.time - k0.time);
+  const smoothAlpha = alpha * alpha * (3 - 2 * alpha); // smoothstep
+  const pos = new THREE.Vector3().lerpVectors(k0.pos, k1.pos, smoothAlpha);
+  const target = new THREE.Vector3().lerpVectors(k0.target, k1.target, smoothAlpha);
+  return { pos, target };
+}
+
+// Mouse drag handling
+renderer.domElement.addEventListener('mousedown', (e) => {
+  isDragging = true;
+  dragStart.set(e.clientX, e.clientY);
+  dragCurrent.set(e.clientX, e.clientY);
+  lastDragTime = performance.now() / 1000;
+  cameraMode = 'drag';
+});
+
+renderer.domElement.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  dragCurrent.set(e.clientX, e.clientY);
+  const dx = dragCurrent.x - dragStart.x;
+  const dy = dragCurrent.y - dragStart.y;
+  dragOffset.x = dx * 0.005;
+  dragOffset.y = dy * 0.005;
+  lastDragTime = performance.now() / 1000;
+});
+
+renderer.domElement.addEventListener('mouseup', () => {
+  isDragging = false;
+  lastDragTime = performance.now() / 1000;
+});
+
+renderer.domElement.addEventListener('touchstart', (e) => {
+  isDragging = true;
+  dragStart.set(e.touches[0].clientX, e.touches[0].clientY);
+  dragCurrent.set(e.touches[0].clientX, e.touches[0].clientY);
+  lastDragTime = performance.now() / 1000;
+  cameraMode = 'drag';
+});
+
+renderer.domElement.addEventListener('touchmove', (e) => {
+  if (!isDragging) return;
+  dragCurrent.set(e.touches[0].clientX, e.touches[0].clientY);
+  const dx = dragCurrent.x - dragStart.x;
+  const dy = dragCurrent.y - dragStart.y;
+  dragOffset.x = dx * 0.005;
+  dragOffset.y = dy * 0.005;
+  lastDragTime = performance.now() / 1000;
+});
+
+renderer.domElement.addEventListener('touchend', () => {
+  isDragging = false;
+  lastDragTime = performance.now() / 1000;
+});
+
+// ---------------------------------------------------------------------------
+// Resize
+// ---------------------------------------------------------------------------
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+});
+
+// ---------------------------------------------------------------------------
+// Main animation loop
+// ---------------------------------------------------------------------------
+function animate() {
+  requestAnimationFrame(animate);
+
+  const now = performance.now() / 1000;
+  const dt = Math.min(0.1, now - lastTime);
+  lastTime = now;
+
+  // Fixed physics step
+  accumulator += dt;
+  while (accumulator >= fixedDt) {
+    updatePhysics(fixedDt);
+    updateChimes(fixedDt);
+    updateBucketWheel(fixedDt);
+    updateLiftScrew(fixedDt);
+    accumulator -= fixedDt;
+    simTime += fixedDt;
+  }
+
+  // Dust animation
+  const positions = dustGeo.attributes.position.array;
+  for (let i = 0; i < dustCount; i++) {
+    positions[i * 3 + 0] += dustVelocities[i].x * dt;
+    positions[i * 3 + 1] += dustVelocities[i].y * dt;
+    positions[i * 3 + 2] += dustVelocities[i].z * dt;
+    if (positions[i * 3 + 1] > 20) {
+      positions[i * 3 + 1] = 0;
+      positions[i * 3 + 0] = (Math.random() - 0.5) * 20;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 20;
+    }
+  }
+  dustGeo.attributes.position.needsUpdate = true;
+
+  // Camera update
+  if (cameraMode === 'drag') {
+    if (now - lastDragTime > 4.0) {
+      cameraMode = 'auto';
+      dragOffset.set(0, 0);
+    } else {
+      // Apply drag offset to camera
+      const base = getCameraKeyframe(cameraLoopTime);
+      camera.position.copy(base.pos);
+      cameraTarget.copy(base.target);
+      // Rotate around target based on drag
+      const offset = new THREE.Vector3().subVectors(camera.position, cameraTarget);
+      const spherical = new THREE.Spherical().setFromVector3(offset);
+      spherical.theta += dragOffset.x;
+      spherical.phi += dragOffset.y;
+      spherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1, spherical.phi));
+      offset.setFromSpherical(spherical);
+      camera.position.copy(cameraTarget).add(offset);
+      camera.lookAt(cameraTarget);
+    }
+  } else {
+    // Auto camera
+    cameraLoopTime += dt;
+    const keyframe = getCameraKeyframe(cameraLoopTime);
+    camera.position.lerp(keyframe.pos, 0.05);
+    cameraTarget.lerp(keyframe.target, 0.05);
+    camera.lookAt(cameraTarget);
+  }
+
+  renderer.render(scene, camera);
+}
+
+// Start
+animate();
+
+</script>
+</body>
+</html>

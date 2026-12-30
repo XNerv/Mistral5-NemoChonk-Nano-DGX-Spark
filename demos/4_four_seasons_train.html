@@ -1,0 +1,1137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Four Seasons Train</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b0f14}
+  #stage{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+  svg{width:100%;height:100%;display:block}
+  .layer{will-change:transform}
+  .season{will-change:opacity}
+  .wheel{transform-box:fill-box;transform-origin:center}
+  .rod{transform-box:fill-box;transform-origin:left center}
+  .puff{transform-box:fill-box;transform-origin:center}
+  .passenger{transform-box:fill-box;transform-origin:center bottom}
+  .car{transform-box:fill-box;transform-origin:center bottom}
+  .star{animation:twinkle 3s ease-in-out infinite}
+  @keyframes twinkle{0%,100%{opacity:.15}50%{opacity:.9}}
+  .snow{animation:snowfall linear infinite}
+  @keyframes snowfall{0%{transform:translateY(-40px)}100%{transform:translateY(1120px)}}
+  .petal{animation:petalFall linear infinite}
+  @keyframes petalFall{0%{transform:translate(0,0) rotate(0)}100%{transform:translate(-120px,1120px) rotate(360deg)}}
+  .leaf{animation:leafSwirl linear infinite}
+  @keyframes leafSwirl{0%{transform:translate(0,0) rotate(0)}50%{transform:translate(-60px,560px) rotate(180deg)}100%{transform:translate(-120px,1120px) rotate(360deg)}}
+  .rain{animation:rainFall linear infinite}
+  @keyframes rainFall{0%{transform:translateY(-60px)}100%{transform:translateY(1140px)}}
+  .swallow{animation:fly linear infinite}
+  @keyframes fly{0%{transform:translate(0,0)}100%{transform:translate(-400px,40px)}}
+  .boat{animation:bob 4s ease-in-out infinite}
+  @keyframes bob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(6px) rotate(2deg)}}
+  .glitter{animation:glint 2s ease-in-out infinite}
+  @keyframes glint{0%,100%{opacity:.1}50%{opacity:.9}}
+  .skater{animation:skate 3s ease-in-out infinite}
+  @keyframes skate{0%,100%{transform:translateX(-20px)}50%{transform:translateX(20px)}}
+  .hay{animation:none}
+  .bridge{animation:none}
+  .train-body{animation:trainBob 1.2s ease-in-out infinite}
+  @keyframes trainBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.5px)}}
+  .car-rock{animation:carRock 2.4s ease-in-out infinite}
+  @keyframes carRock{0%,100%{transform:rotate(0)}50%{transform:rotate(.35deg)}}
+  .steam{animation:steamPuff 2.4s ease-out infinite}
+  @keyframes steamPuff{
+    0%{transform:translate(0,0) scale(.2);opacity:0}
+    10%{opacity:.55}
+    100%{transform:translate(-160px,-120px) scale(2.4);opacity:0}
+  }
+  .steam2{animation-delay:.4s}
+  .steam3{animation-delay:.8s}
+  .steam4{animation-delay:1.2s}
+  .steam5{animation-delay:1.6s}
+  .steam6{animation-delay:2s}
+  .rainbow{opacity:0;animation:rainbowFade 32s linear infinite}
+  @keyframes rainbowFade{0%,20%{opacity:0}25%,30%{opacity:.55}35%,100%{opacity:0}}
+  .sun-glow{animation:sunPulse 6s ease-in-out infinite}
+  @keyframes sunPulse{0%,100%{opacity:.7}50%{opacity:1}}
+</style>
+</head>
+<body>
+<svg id="stage" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Paper grain filter, used sparingly -->
+    <filter id="grain" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" result="noise"/>
+      <feColorMatrix in="noise" type="saturate" values="0" result="gray"/>
+      <feComponentTransfer in="gray" result="soft">
+        <feFuncA type="linear" slope="0.06"/>
+      </feComponentTransfer>
+      <feBlend in="SourceGraphic" in2="soft" mode="multiply"/>
+    </filter>
+
+    <!-- Sky gradient (animated by JS) -->
+    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8ec5ff"/>
+      <stop offset="55%" stop-color="#cfe8ff"/>
+      <stop offset="100%" stop-color="#f6e7c8"/>
+    </linearGradient>
+
+    <!-- Sun glow -->
+    <radialGradient id="sunGlow">
+      <stop offset="0%" stop-color="#fff6c9" stop-opacity="1"/>
+      <stop offset="40%" stop-color="#ffd97a" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#ffd97a" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Mountain gradient -->
+    <linearGradient id="mtnGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5d7a8c"/>
+      <stop offset="100%" stop-color="#2f4a5c"/>
+    </linearGradient>
+    <linearGradient id="mtnGrad2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7b8f9e"/>
+      <stop offset="100%" stop-color="#4a6478"/>
+    </linearGradient>
+
+    <!-- Hill gradient -->
+    <linearGradient id="hillGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7fa86b"/>
+      <stop offset="100%" stop-color="#3f5f3a"/>
+    </linearGradient>
+
+    <!-- Track gravel gradient -->
+    <linearGradient id="gravelGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8a7a6a"/>
+      <stop offset="100%" stop-color="#4a3f36"/>
+    </linearGradient>
+
+    <!-- Foreground gradient -->
+    <linearGradient id="fgGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1a2a1a"/>
+      <stop offset="100%" stop-color="#050a05"/>
+    </linearGradient>
+
+    <!-- Train body gradient -->
+    <linearGradient id="trainGreen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1f4d2e"/>
+      <stop offset="50%" stop-color="#123a22"/>
+      <stop offset="100%" stop-color="#0a2414"/>
+    </linearGradient>
+    <linearGradient id="brassGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f4d58a"/>
+      <stop offset="50%" stop-color="#c9a24a"/>
+      <stop offset="100%" stop-color="#8a6a2a"/>
+    </linearGradient>
+    <linearGradient id="creamGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f7e9c8"/>
+      <stop offset="100%" stop-color="#d9c39a"/>
+    </linearGradient>
+    <linearGradient id="redGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b33a3a"/>
+      <stop offset="100%" stop-color="#7a1f1f"/>
+    </linearGradient>
+
+    <!-- Window glow -->
+    <radialGradient id="windowGlow">
+      <stop offset="0%" stop-color="#ffe9a8" stop-opacity="1"/>
+      <stop offset="60%" stop-color="#ffc95c" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#ffc95c" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Seasonal masks (defined in userSpaceOnUse for each layer) -->
+    <!-- We will generate masks dynamically in JS for each layer -->
+  </defs>
+
+  <!-- Sky and lighting overlay (fixed) -->
+  <g id="skyLayer">
+    <rect id="skyRect" x="0" y="0" width="1920" height="1080" fill="url(#skyGrad)"/>
+    <circle id="sun" cx="1500" cy="180" r="120" fill="url(#sunGlow)" class="sun-glow"/>
+    <circle id="sunCore" cx="1500" cy="180" r="48" fill="#fff6c9"/>
+    <g id="stars"></g>
+    <g id="clouds"></g>
+    <g id="rainbowGroup" class="rainbow">
+      <path d="M 600 500 A 400 400 0 0 1 1400 500" fill="none" stroke="#ff5a5a" stroke-width="14" opacity="0.5"/>
+      <path d="M 620 500 A 380 380 0 0 1 1380 500" fill="none" stroke="#ffb84d" stroke-width="14" opacity="0.5"/>
+      <path d="M 640 500 A 360 360 0 0 1 1360 500" fill="none" stroke="#fff36b" stroke-width="14" opacity="0.5"/>
+      <path d="M 660 500 A 340 340 0 0 1 1340 500" fill="none" stroke="#7cff7c" stroke-width="14" opacity="0.5"/>
+      <path d="M 680 500 A 320 320 0 0 1 1320 500" fill="none" stroke="#5ac8ff" stroke-width="14" opacity="0.5"/>
+      <path d="M 700 500 A 300 300 0 0 1 1300 500" fill="none" stroke="#9a7cff" stroke-width="14" opacity="0.5"/>
+    </g>
+  </g>
+
+  <!-- Parallax layers will be inserted here by JS -->
+  <g id="layers"></g>
+
+  <!-- Train (fixed, near middle) -->
+  <g id="train" transform="translate(760, 640)">
+    <!-- Coal car -->
+    <g class="car-rock" style="animation-delay:0.2s">
+      <rect x="0" y="0" width="180" height="90" rx="8" fill="#2a2a2a" stroke="#111" stroke-width="2"/>
+      <rect x="10" y="10" width="160" height="60" rx="4" fill="#1a1a1a"/>
+      <circle cx="30" cy="100" r="18" fill="#111" stroke="#333" stroke-width="3"/>
+      <circle cx="150" cy="100" r="18" fill="#111" stroke="#333" stroke-width="3"/>
+      <circle cx="30" cy="100" r="8" fill="#444"/>
+      <circle cx="150" cy="100" r="8" fill="#444"/>
+    </g>
+
+    <!-- Passenger cars -->
+    <g class="car-rock" style="animation-delay:0.4s" transform="translate(-200,0)">
+      <rect x="0" y="0" width="180" height="90" rx="8" fill="url(#creamGrad)" stroke="#7a1f1f" stroke-width="3"/>
+      <rect x="10" y="10" width="160" height="40" rx="4" fill="url(#redGrad)"/>
+      <rect x="20" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <rect x="60" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <rect x="100" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <rect x="140" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <!-- Passengers -->
+      <g class="passenger" style="animation-delay:0.1s">
+        <circle cx="35" cy="65" r="6" fill="#3a2a1a"/>
+        <path d="M 30 70 Q 35 80 40 70" fill="none" stroke="#3a2a1a" stroke-width="3"/>
+        <rect x="32" y="72" width="6" height="10" fill="#3a2a1a"/>
+      </g>
+      <g class="passenger" style="animation-delay:0.3s">
+        <circle cx="75" cy="65" r="5" fill="#2a1a0a"/>
+        <path d="M 70 70 Q 75 78 80 70" fill="none" stroke="#2a1a0a" stroke-width="3"/>
+        <rect x="72" y="72" width="6" height="8" fill="#2a1a0a"/>
+        <!-- child waving -->
+        <path d="M 80 72 Q 86 66 90 60" fill="none" stroke="#2a1a0a" stroke-width="2"/>
+      </g>
+      <g class="passenger" style="animation-delay:0.5s">
+        <circle cx="115" cy="65" r="6" fill="#4a3a2a"/>
+        <path d="M 110 70 Q 115 80 120 70" fill="none" stroke="#4a3a2a" stroke-width="3"/>
+        <rect x="112" y="72" width="6" height="10" fill="#4a3a2a"/>
+        <!-- dog looking out -->
+        <ellipse cx="125" cy="70" rx="6" ry="4" fill="#6a4a2a"/>
+        <circle cx="130" cy="68" r="3" fill="#6a4a2a"/>
+      </g>
+      <g class="passenger" style="animation-delay:0.7s">
+        <circle cx="155" cy="65" r="5" fill="#2a2a1a"/>
+        <path d="M 150 70 Q 155 78 160 70" fill="none" stroke="#2a2a1a" stroke-width="3"/>
+        <rect x="152" y="72" width="6" height="8" fill="#2a2a1a"/>
+      </g>
+      <circle cx="30" cy="100" r="18" fill="#111" stroke="#333" stroke-width="3"/>
+      <circle cx="150" cy="100" r="18" fill="#111" stroke="#333" stroke-width="3"/>
+      <circle cx="30" cy="100" r="8" fill="#444"/>
+      <circle cx="150" cy="100" r="8" fill="#444"/>
+    </g>
+
+    <g class="car-rock" style="animation-delay:0.6s" transform="translate(-400,0)">
+      <rect x="0" y="0" width="180" height="90" rx="8" fill="url(#creamGrad)" stroke="#7a1f1f" stroke-width="3"/>
+      <rect x="10" y="10" width="160" height="40" rx="4" fill="url(#redGrad)"/>
+      <rect x="20" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <rect x="60" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <rect x="100" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <rect x="140" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <circle cx="30" cy="100" r="18" fill="#111" stroke="#333" stroke-width="3"/>
+      <circle cx="150" cy="100" r="18" fill="#111" stroke="#333" stroke-width="3"/>
+      <circle cx="30" cy="100" r="8" fill="#444"/>
+      <circle cx="150" cy="100" r="8" fill="#444"/>
+    </g>
+
+    <g class="car-rock" style="animation-delay:0.8s" transform="translate(-600,0)">
+      <rect x="0" y="0" width="180" height="90" rx="8" fill="url(#creamGrad)" stroke="#7a1f1f" stroke-width="3"/>
+      <rect x="10" y="10" width="160" height="40" rx="4" fill="url(#redGrad)"/>
+      <rect x="20" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <rect x="60" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <rect x="100" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <rect x="140" y="55" width="30" height="25" rx="2" fill="url(#windowGlow)" stroke="#7a1f1f" stroke-width="1"/>
+      <circle cx="30" cy="100" r="18" fill="#111" stroke="#333" stroke-width="3"/>
+      <circle cx="150" cy="100" r="18" fill="#111" stroke="#333" stroke-width="3"/>
+      <circle cx="30" cy="100" r="8" fill="#444"/>
+      <circle cx="150" cy="100" r="8" fill="#444"/>
+    </g>
+
+    <!-- Locomotive -->
+    <g class="train-body">
+      <!-- Body -->
+      <rect x="0" y="0" width="220" height="90" rx="10" fill="url(#trainGreen)" stroke="#0a2414" stroke-width="3"/>
+      <!-- Boiler -->
+      <rect x="20" y="20" width="120" height="50" rx="25" fill="url(#trainGreen)" stroke="#0a2414" stroke-width="2"/>
+      <!-- Brass bands -->
+      <rect x="40" y="20" width="8" height="50" fill="url(#brassGrad)"/>
+      <rect x="90" y="20" width="8" height="50" fill="url(#brassGrad)"/>
+      <!-- Chimney -->
+      <rect x="150" y="-30" width="24" height="50" rx="4" fill="#1a1a1a" stroke="#0a2414" stroke-width="2"/>
+      <rect x="145" y="-35" width="34" height="10" rx="3" fill="url(#brassGrad)"/>
+      <!-- Cab -->
+      <rect x="180" y="-10" width="40" height="100" rx="4" fill="url(#trainGreen)" stroke="#0a2414" stroke-width="2"/>
+      <rect x="188" y="0" width="24" height="30" rx="2" fill="url(#windowGlow)" stroke="#0a2414" stroke-width="1"/>
+      <!-- Wheels -->
+      <g class="wheel" style="animation:spin 1.2s linear infinite">
+        <circle cx="40" cy="100" r="24" fill="#111" stroke="#333" stroke-width="4"/>
+        <circle cx="40" cy="100" r="10" fill="#444"/>
+        <line x1="40" y1="76" x2="40" y2="124" stroke="#444" stroke-width="3"/>
+        <line x1="16" y1="100" x2="64" y2="100" stroke="#444" stroke-width="3"/>
+      </g>
+      <g class="wheel" style="animation:spin 1.2s linear infinite">
+        <circle cx="120" cy="100" r="24" fill="#111" stroke="#333" stroke-width="4"/>
+        <circle cx="120" cy="100" r="10" fill="#444"/>
+        <line x1="120" y1="76" x2="120" y2="124" stroke="#444" stroke-width="3"/>
+        <line x1="96" y1="100" x2="144" y2="100" stroke="#444" stroke-width="3"/>
+      </g>
+      <g class="wheel" style="animation:spin 1.2s linear infinite">
+        <circle cx="190" cy="100" r="18" fill="#111" stroke="#333" stroke-width="3"/>
+        <circle cx="190" cy="100" r="8" fill="#444"/>
+      </g>
+      <!-- Connecting rod -->
+      <g class="rod" style="animation:rodMove 1.2s linear infinite">
+        <rect x="40" y="96" width="80" height="6" rx="3" fill="url(#brassGrad)"/>
+      </g>
+      <!-- Steam puffs -->
+      <g class="steam" style="animation-delay:0s">
+        <circle cx="160" cy="-40" r="12" fill="#e8e8e8" opacity="0.6"/>
+      </g>
+      <g class="steam steam2" style="animation-delay:0.4s">
+        <circle cx="160" cy="-40" r="12" fill="#e8e8e8" opacity="0.6"/>
+      </g>
+      <g class="steam steam3" style="animation-delay:0.8s">
+        <circle cx="160" cy="-40" r="12" fill="#e8e8e8" opacity="0.6"/>
+      </g>
+      <g class="steam steam4" style="animation-delay:1.2s">
+        <circle cx="160" cy="-40" r="12" fill="#e8e8e8" opacity="0.6"/>
+      </g>
+      <g class="steam steam5" style="animation-delay:1.6s">
+        <circle cx="160" cy="-40" r="12" fill="#e8e8e8" opacity="0.6"/>
+      </g>
+      <g class="steam steam6" style="animation-delay:2s">
+        <circle cx="160" cy="-40" r="12" fill="#e8e8e8" opacity="0.6"/>
+      </g>
+    </g>
+  </g>
+
+  <style>
+    @keyframes spin{to{transform:rotate(360deg)}}
+    @keyframes rodMove{
+      0%{transform:translate(0,0)}
+      25%{transform:translate(0,-6px)}
+      50%{transform:translate(0,0)}
+      75%{transform:translate(0,6px)}
+      100%{transform:translate(0,0)}
+    }
+  </style>
+</svg>
+
+<script>
+(function(){
+  'use strict';
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const W = 1920;
+  const H = 1080;
+  const LOOP = 32; // seconds
+  const SEASON_DUR = 8;
+  const TRANSITION = 2; // seconds
+
+  // Utility: create SVG element
+  function el(tag, attrs, parent){
+    const e = document.createElementNS(SVG_NS, tag);
+    if(attrs) for(const k in attrs) e.setAttribute(k, attrs[k]);
+    if(parent) parent.appendChild(e);
+    return e;
+  }
+
+  // Random with seed for reproducibility
+  function mulberry32(a){
+    return function(){
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // Master timeline
+  let startTime = performance.now();
+  let currentTime = 0;
+
+  // Seasonal color palettes
+  const seasonColors = {
+    spring: {
+      skyTop: '#8ec5ff', skyMid: '#cfe8ff', skyBot: '#f6e7c8',
+      sunX: 1500, sunY: 180, sunColor: '#fff6c9', sunGlow: '#ffd97a',
+      light: 'rgba(255,240,200,0.08)',
+      mountain1: '#5d7a8c', mountain2: '#2f4a5c',
+      hill1: '#7fa86b', hill2: '#3f5f3a',
+      mid1: '#4a7a3a', mid2: '#2a4a1a',
+      fg1: '#1a2a1a', fg2: '#050a05',
+      track1: '#8a7a6a', track2: '#4a3f36',
+      cloud: '#ffffff', cloudOpacity: 0.7
+    },
+    summer: {
+      skyTop: '#4a9eff', skyMid: '#8ec5ff', skyBot: '#ffe9a8',
+      sunX: 1600, sunY: 120, sunColor: '#fffbe0', sunGlow: '#ffd97a',
+      light: 'rgba(255,220,120,0.12)',
+      mountain1: '#6a8a9c', mountain2: '#3a5a6c',
+      hill1: '#8fb86b', hill2: '#4a6f3a',
+      mid1: '#5a8a4a', mid2: '#3a5a2a',
+      fg1: '#1a2a1a', fg2: '#050a05',
+      track1: '#9a8a7a', track2: '#5a4f46',
+      cloud: '#ffffff', cloudOpacity: 0.5
+    },
+    autumn: {
+      skyTop: '#e88a4a', skyMid: '#f4b86a', skyBot: '#f7e0a8',
+      sunX: 1200, sunY: 400, sunColor: '#ffd97a', sunGlow: '#ff9a4a',
+      light: 'rgba(255,160,80,0.18)',
+      mountain1: '#8a6a5c', mountain2: '#5a3a2a',
+      hill1: '#a87a4a', hill2: '#6a4a2a',
+      mid1: '#8a5a2a', mid2: '#5a3a1a',
+      fg1: '#2a1a0a', fg2: '#0a0502',
+      track1: '#8a7a6a', track2: '#4a3f36',
+      cloud: '#f4d0a0', cloudOpacity: 0.6
+    },
+    winter: {
+      skyTop: '#1a2a4a', skyMid: '#3a4a6a', skyBot: '#8a9aba',
+      sunX: 1700, sunY: 250, sunColor: '#e8f0ff', sunGlow: '#aac8ff',
+      light: 'rgba(180,200,255,0.15)',
+      mountain1: '#8a9aba', mountain2: '#5a6a8a',
+      hill1: '#c8d8e8', hill2: '#8a9aba',
+      mid1: '#6a7a8a', mid2: '#4a5a6a',
+      fg1: '#1a1a2a', fg2: '#0a0a1a',
+      track1: '#8a8a9a', track2: '#4a4a5a',
+      cloud: '#c8d8e8', cloudOpacity: 0.4
+    }
+  };
+
+  // Season order
+  const seasons = ['spring', 'summer', 'autumn', 'winter'];
+
+  // Layer definitions: name, speed (px/sec), y offset, scale
+  // Speeds are chosen so that the 32s cycle width is manageable.
+  // We'll use a base width of 1920 * 2 = 3840 for the slowest layer,
+  // and scale up for faster layers.
+  const layers = [
+    { name: 'clouds', speed: 8, y: 0, scale: 1, z: 0 },
+    { name: 'mountains', speed: 20, y: 0, scale: 1, z: 1 },
+    { name: 'hills', speed: 40, y: 0, scale: 1, z: 2 },
+    { name: 'middle', speed: 80, y: 0, scale: 1, z: 3 },
+    { name: 'track', speed: 160, y: 0, scale: 1, z: 4 },
+    { name: 'foreground', speed: 320, y: 0, scale: 1, z: 5 }
+  ];
+
+  // For each layer, the strip width for one 32s cycle is speed * LOOP.
+  // We'll create two copies of the strip for seamless looping.
+  // But we need to generate the content for each season within each layer.
+  // We'll create a group for each layer, then inside it two copies of the seasonal strip.
+
+  const layersGroup = document.getElementById('layers');
+  const layerObjects = [];
+
+  // Generate content for a given layer and season
+  // Returns a group containing the elements for that season in that layer.
+  function createSeasonContent(layer, season, width, seed){
+    const rnd = mulberry32(seed);
+    const g = el('g', { class: 'season' }, null);
+    const seasonIndex = seasons.indexOf(season);
+    const seasonStart = seasonIndex * (width / 4);
+    const seasonEnd = seasonStart + width / 4;
+    const transWidth = (TRANSITION / LOOP) * width; // 2s worth of distance
+
+    // Helper to place an element at random x within the season's range (with overlap)
+    function randX(){
+      // Allow overlap into transition zones
+      const minX = seasonStart - transWidth/2;
+      const maxX = seasonEnd + transWidth/2;
+      return minX + rnd() * (maxX - minX);
+    }
+
+    // Layer-specific content
+    if(layer.name === 'clouds'){
+      // Clouds
+      for(let i=0; i<8; i++){
+        const cx = randX();
+        const cy = 80 + rnd()*300;
+        const scale = 0.6 + rnd()*0.8;
+        const cloud = el('g', { transform: `translate(${cx},${cy}) scale(${scale})` }, g);
+        // Build cloud from several ellipses
+        const puffs = 3 + Math.floor(rnd()*3);
+        for(let p=0; p<puffs; p++){
+          el('ellipse', {
+            cx: (rnd()-0.5)*80, cy: (rnd()-0.5)*30,
+            rx: 30 + rnd()*40, ry: 15 + rnd()*20,
+            fill: seasonColors[season].cloud,
+            opacity: seasonColors[season].cloudOpacity * (0.6 + rnd()*0.4)
+          }, cloud);
+        }
+      }
+    }
+    else if(layer.name === 'mountains'){
+      // Far mountains
+      for(let i=0; i<12; i++){
+        const mx = randX();
+        const mw = 200 + rnd()*300;
+        const mh = 150 + rnd()*200;
+        const my = 600 - mh;
+        const mountain = el('path', {
+          d: `M ${mx} 600 L ${mx+mw/2} ${my} L ${mx+mw} 600 Z`,
+          fill: seasonColors[season].mountain1,
+          opacity: 0.8
+        }, g);
+        // Snow cap for winter
+        if(season === 'winter'){
+          el('path', {
+            d: `M ${mx+mw/2} ${my} L ${mx+mw/2-40} ${my+60} L ${mx+mw/2+40} ${my+60} Z`,
+            fill: '#e8f0ff',
+            opacity: 0.9
+          }, g);
+        }
+      }
+      // Second row of mountains
+      for(let i=0; i<8; i++){
+        const mx = randX();
+        const mw = 300 + rnd()*400;
+        const mh = 100 + rnd()*150;
+        const my = 650 - mh;
+        el('path', {
+          d: `M ${mx} 650 L ${mx+mw/2} ${my} L ${mx+mw} 650 Z`,
+          fill: seasonColors[season].mountain2,
+          opacity: 0.9
+        }, g);
+      }
+    }
+    else if(layer.name === 'hills'){
+      // Hills
+      for(let i=0; i<10; i++){
+        const hx = randX();
+        const hw = 300 + rnd()*400;
+        const hh = 100 + rnd()*150;
+        const hy = 700 - hh;
+        el('path', {
+          d: `M ${hx} 700 Q ${hx+hw/2} ${hy} ${hx+hw} 700 Z`,
+          fill: seasonColors[season].hill1,
+          opacity: 0.9
+        }, g);
+      }
+      // Second row of hills
+      for(let i=0; i<6; i++){
+        const hx = randX();
+        const hw = 400 + rnd()*500;
+        const hh = 80 + rnd()*100;
+        const hy = 750 - hh;
+        el('path', {
+          d: `M ${hx} 750 Q ${hx+hw/2} ${hy} ${hx+hw} 750 Z`,
+          fill: seasonColors[season].hill2,
+          opacity: 0.9
+        }, g);
+      }
+      // Special elements for hills layer
+      if(season === 'spring'){
+        // Lambs in a field
+        for(let i=0; i<6; i++){
+          const lx = randX();
+          const ly = 720 + rnd()*40;
+          const lamb = el('g', { transform: `translate(${lx},${ly}) scale(${0.8+rnd()*0.4})` }, g);
+          el('ellipse', { cx:0, cy:0, rx:12, ry:8, fill:'#f0f0f0' }, lamb);
+          el('circle', { cx:10, cy:-4, r:5, fill:'#f0f0f0' }, lamb);
+          el('circle', { cx:12, cy:-6, r:2, fill:'#333' }, lamb);
+          el('rect', { x:-8, y:6, width:3, height:6, fill:'#f0f0f0' }, lamb);
+          el('rect', { x:4, y:6, width:3, height:6, fill:'#f0f0f0' }, lamb);
+        }
+      }
+      if(season === 'summer'){
+        // Lake with sailboats and glittering light
+        const lakeX = seasonStart + (width/8);
+        const lakeW = width/4 * 0.6;
+        el('ellipse', {
+          cx: lakeX + lakeW/2, cy: 760, rx: lakeW/2, ry: 40,
+          fill: '#4a9eff', opacity: 0.6
+        }, g);
+        // Glittering light
+        for(let i=0; i<20; i++){
+          el('circle', {
+            cx: lakeX + rnd()*lakeW, cy: 740 + rnd()*40,
+            r: 1 + rnd()*2, fill: '#fff', class: 'glitter',
+            style: `animation-delay:${rnd()*2}s`
+          }, g);
+        }
+        // Sailboats
+        for(let i=0; i<3; i++){
+          const bx = lakeX + rnd()*lakeW;
+          const by = 750 + rnd()*20;
+          const boat = el('g', { transform: `translate(${bx},${by})`, class: 'boat' }, g);
+          el('path', { d: 'M -15 0 L 15 0 L 10 8 L -10 8 Z', fill: '#8a5a2a' }, boat);
+          el('path', { d: 'M 0 -20 L 0 0 L 20 0 Z', fill: '#f0f0f0' }, boat);
+          el('path', { d: 'M 0 -20 L 0 0 L -20 0 Z', fill: '#e0e0e0' }, boat);
+        }
+      }
+      if(season === 'autumn'){
+        // Farmer's field with hay bales
+        for(let i=0; i<8; i++){
+          const hx = randX();
+          const hy = 720 + rnd()*40;
+          const hay = el('g', { transform: `translate(${hx},${hy})` }, g);
+          el('ellipse', { cx:0, cy:0, rx:18, ry:10, fill:'#d9a84a' }, hay);
+          el('ellipse', { cx:0, cy:-4, rx:14, ry:6, fill:'#e8b85a' }, hay);
+          el('line', { x1:-10, y1:0, x2:10, y2:0, stroke:'#a87a2a', 'stroke-width':2 }, hay);
+        }
+        // Long shadows
+        for(let i=0; i<5; i++){
+          const sx = randX();
+          el('ellipse', {
+            cx: sx, cy: 740, rx: 60, ry: 10,
+            fill: '#2a1a0a', opacity: 0.3
+          }, g);
+        }
+      }
+      if(season === 'winter'){
+        // Frozen pond with skaters
+        const pondX = seasonStart + (width/8);
+        const pondW = width/4 * 0.5;
+        el('ellipse', {
+          cx: pondX + pondW/2, cy: 760, rx: pondW/2, ry: 30,
+          fill: '#aac8ff', opacity: 0.7
+        }, g);
+        // Skaters
+        for(let i=0; i<4; i++){
+          const sx = pondX + rnd()*pondW;
+          const sy = 750 + rnd()*20;
+          const skater = el('g', { transform: `translate(${sx},${sy})`, class: 'skater', style: `animation-delay:${rnd()*3}s` }, g);
+          el('circle', { cx:0, cy:-10, r:4, fill:'#333' }, skater);
+          el('rect', { x:-2, y:-6, width:4, height:10, fill:'#333' }, skater);
+          el('line', { x1:-4, y1:4, x2:4, y2:4, stroke:'#333', 'stroke-width':2 }, skater);
+        }
+      }
+    }
+    else if(layer.name === 'middle'){
+      // Middle layer: villages and trees
+      // Trees
+      const treeCount = season === 'winter' ? 12 : 15;
+      for(let i=0; i<treeCount; i++){
+        const tx = randX();
+        const ty = 780 + rnd()*60;
+        const scale = 0.6 + rnd()*0.8;
+        const tree = el('g', { transform: `translate(${tx},${ty}) scale(${scale})` }, g);
+        // Trunk
+        el('rect', { x:-4, y:-20, width:8, height:30, fill:'#4a2a1a' }, tree);
+        // Foliage
+        if(season === 'spring'){
+          // Blossom tree
+          for(let p=0; p<5; p++){
+            el('circle', {
+              cx: (rnd()-0.5)*40, cy: -30 - rnd()*20,
+              r: 12 + rnd()*10, fill: '#ffb8d8', opacity: 0.9
+            }, tree);
+          }
+        } else if(season === 'summer'){
+          // Green tree
+          for(let p=0; p<5; p++){
+            el('circle', {
+              cx: (rnd()-0.5)*40, cy: -30 - rnd()*20,
+              r: 12 + rnd()*10, fill: '#3a7a2a', opacity: 0.9
+            }, tree);
+          }
+        } else if(season === 'autumn'){
+          // Red and gold forest
+          const colors = ['#d94a2a', '#e8a84a', '#b83a1a', '#f4c84a'];
+          for(let p=0; p<5; p++){
+            el('circle', {
+              cx: (rnd()-0.5)*40, cy: -30 - rnd()*20,
+              r: 12 + rnd()*10, fill: colors[Math.floor(rnd()*colors.length)], opacity: 0.9
+            }, tree);
+          }
+        } else if(season === 'winter'){
+          // Snowy pine
+          el('path', {
+            d: 'M 0 -60 L -20 -20 L 20 -20 Z',
+            fill: '#2a5a3a', opacity: 0.9
+          }, tree);
+          el('path', {
+            d: 'M 0 -40 L -25 0 L 25 0 Z',
+            fill: '#2a5a3a', opacity: 0.9
+          }, tree);
+          el('path', {
+            d: 'M 0 -20 L -30 20 L 30 20 Z',
+            fill: '#2a5a3a', opacity: 0.9
+          }, tree);
+          // Snow
+          el('path', { d: 'M 0 -60 L -10 -40 L 10 -40 Z', fill: '#e8f0ff' }, tree);
+          el('path', { d: 'M 0 -40 L -15 -20 L 15 -20 Z', fill: '#e8f0ff' }, tree);
+          el('path', { d: 'M 0 -20 L -20 0 L 20 0 Z', fill: '#e8f0ff' }, tree);
+        }
+      }
+      // Houses / villages
+      const houseCount = season === 'winter' ? 8 : 5;
+      for(let i=0; i<houseCount; i++){
+        const hx = randX();
+        const hy = 800 + rnd()*40;
+        const scale = 0.7 + rnd()*0.6;
+        const house = el('g', { transform: `translate(${hx},${hy}) scale(${scale})` }, g);
+        // House body
+        el('rect', { x:-20, y:-30, width:40, height:30, fill: season === 'winter' ? '#6a5a4a' : '#8a6a4a' }, house);
+        // Roof
+        el('path', { d: 'M -25 -30 L 0 -50 L 25 -30 Z', fill: season === 'winter' ? '#4a3a2a' : '#5a3a2a' }, house);
+        // Windows
+        if(season === 'winter'){
+          // Glowing windows
+          el('rect', { x:-12, y:-20, width:8, height:8, fill: '#ffe9a8' }, house);
+          el('rect', { x:4, y:-20, width:8, height:8, fill: '#ffe9a8' }, house);
+          // Glow
+          el('circle', { cx:-8, cy:-16, r:15, fill: 'url(#windowGlow)', opacity: 0.5 }, house);
+          el('circle', { cx:8, cy:-16, r:15, fill: 'url(#windowGlow)', opacity: 0.5 }, house);
+        } else {
+          el('rect', { x:-12, y:-20, width:8, height:8, fill: '#2a1a0a' }, house);
+          el('rect', { x:4, y:-20, width:8, height:8, fill: '#2a1a0a' }, house);
+        }
+      }
+      // Special elements for middle layer
+      if(season === 'spring'){
+        // Blossom trees already handled
+      }
+      if(season === 'summer'){
+        // Sunflower fields
+        for(let i=0; i<20; i++){
+          const sx = randX();
+          const sy = 820 + rnd()*40;
+          const sunflower = el('g', { transform: `translate(${sx},${sy}) scale(${0.5+rnd()*0.5})` }, g);
+          el('line', { x1:0, y1:0, x2:0, y2:-30, stroke:'#3a7a2a', 'stroke-width':2 }, sunflower);
+          el('circle', { cx:0, cy:-35, r:8, fill:'#f4c84a' }, sunflower);
+          for(let p=0; p<8; p++){
+            const angle = p * Math.PI/4;
+            el('ellipse', {
+              cx: Math.cos(angle)*12, cy: -35 + Math.sin(angle)*12,
+              rx: 4, ry: 2, fill:'#f4c84a', transform: `rotate(${angle*180/Math.PI} ${Math.cos(angle)*12} ${-35+Math.sin(angle)*12})`
+            }, sunflower);
+          }
+          el('circle', { cx:0, cy:-35, r:4, fill:'#5a3a1a' }, sunflower);
+        }
+      }
+      if(season === 'autumn'){
+        // Swirling leaves
+        for(let i=0; i<30; i++){
+          const lx = randX();
+          const ly = 700 + rnd()*300;
+          const leaf = el('ellipse', {
+            cx: lx, cy: ly, rx: 4, ry: 2,
+            fill: ['#d94a2a','#e8a84a','#b83a1a'][Math.floor(rnd()*3)],
+            class: 'leaf',
+            style: `animation-delay:${rnd()*5}s; animation-duration:${3+rnd()*2}s`
+          }, g);
+        }
+      }
+      if(season === 'winter'){
+        // Snowy pines already handled
+      }
+    }
+    else if(layer.name === 'track'){
+      // Track with sleepers and gravel
+      // Gravel bed
+      el('rect', { x:0, y:900, width:width, height:180, fill: 'url(#gravelGrad)' }, g);
+      // Sleepers
+      const sleeperSpacing = 60;
+      const startSleeper = Math.floor(seasonStart / sleeperSpacing) * sleeperSpacing;
+      const endSleeper = Math.ceil(seasonEnd / sleeperSpacing) * sleeperSpacing;
+      for(let sx = startSleeper; sx < endSleeper; sx += sleeperSpacing){
+        el('rect', { x: sx, y: 920, width: 40, height: 20, fill: '#3a2a1a' }, g);
+      }
+      // Rails
+      el('rect', { x:0, y:910, width:width, height:6, fill: '#8a8a9a' }, g);
+      el('rect', { x:0, y:940, width:width, height:6, fill: '#8a8a9a' }, g);
+      // Special: stone bridge for autumn
+      if(season === 'autumn'){
+        const bridgeX = seasonStart + (width/8);
+        const bridgeW = width/4 * 0.3;
+        // Bridge arch
+        el('path', {
+          d: `M ${bridgeX} 900 Q ${bridgeX+bridgeW/2} 800 ${bridgeX+bridgeW} 900 L ${bridgeX+bridgeW} 980 L ${bridgeX} 980 Z`,
+          fill: '#8a7a6a', opacity: 0.9
+        }, g);
+        // River below
+        el('rect', { x: bridgeX, y: 980, width: bridgeW, height: 100, fill: '#4a9eff', opacity: 0.6 }, g);
+        // Bridge stones
+        for(let i=0; i<10; i++){
+          el('rect', {
+            x: bridgeX + rnd()*bridgeW, y: 880 + rnd()*80,
+            width: 20, height: 15, fill: '#6a5a4a', opacity: 0.8
+          }, g);
+        }
+      }
+    }
+    else if(layer.name === 'foreground'){
+      // Dark, soft foreground plants
+      const plantCount = 20;
+      for(let i=0; i<plantCount; i++){
+        const px = randX();
+        const py = 1000 + rnd()*80;
+        const scale = 1 + rnd()*1.5;
+        const plant = el('g', { transform: `translate(${px},${py}) scale(${scale})` }, g);
+        // Plant shape
+        const color = season === 'winter' ? '#1a2a1a' : '#0a1a0a';
+        el('path', {
+          d: 'M 0 0 Q -20 -40 -10 -80 Q 0 -60 10 -80 Q 20 -40 0 0 Z',
+          fill: color, opacity: 0.9
+        }, plant);
+        el('path', {
+          d: 'M 0 0 Q 20 -30 30 -60 Q 10 -50 0 0 Z',
+          fill: color, opacity: 0.8
+        }, plant);
+      }
+      // Special: falling petals, snow, leaves, rain
+      if(season === 'spring'){
+        // Falling petals
+        for(let i=0; i<40; i++){
+          const px = randX();
+          const py = rnd()*1080;
+          el('ellipse', {
+            cx: px, cy: py, rx: 3, ry: 1.5,
+            fill: '#ffb8d8', class: 'petal',
+            style: `animation-delay:${rnd()*5}s; animation-duration:${4+rnd()*3}s`
+          }, g);
+        }
+      }
+      if(season === 'summer'){
+        // Swallows
+        for(let i=0; i<10; i++){
+          const sx = randX();
+          const sy = 200 + rnd()*300;
+          const swallow = el('path', {
+            d: 'M 0 0 Q -10 -5 -20 0 Q -10 5 0 0 Z',
+            fill: '#2a2a2a', class: 'swallow',
+            style: `animation-delay:${rnd()*5}s; animation-duration:${3+rnd()*2}s`
+          }, g);
+          swallow.setAttribute('transform', `translate(${sx},${sy})`);
+        }
+        // Hot air balloon
+        const balloonX = seasonStart + (width/8);
+        const balloonY = 300;
+        const balloon = el('g', { transform: `translate(${balloonX},${balloonY})` }, g);
+        el('ellipse', { cx:0, cy:0, rx:40, ry:50, fill:'#e84a4a' }, balloon);
+        el('ellipse', { cx:0, cy:0, rx:20, ry:30, fill:'#f4c84a' }, balloon);
+        el('rect', { x:-10, y:50, width:20, height:15, fill:'#8a5a2a' }, balloon);
+        el('line', { x1:-10, y1:50, x2:0, y2:65, stroke:'#8a5a2a', 'stroke-width':2 }, balloon);
+        el('line', { x1:10, y1:50, x2:0, y2:65, stroke:'#8a5a2a', 'stroke-width':2 }, balloon);
+      }
+      if(season === 'autumn'){
+        // Swirling leaves (already in middle layer, but add more here)
+        for(let i=0; i<20; i++){
+          const lx = randX();
+          const ly = rnd()*1080;
+          el('ellipse', {
+            cx: lx, cy: ly, rx: 5, ry: 2,
+            fill: ['#d94a2a','#e8a84a','#b83a1a'][Math.floor(rnd()*3)],
+            class: 'leaf',
+            style: `animation-delay:${rnd()*5}s; animation-duration:${3+rnd()*2}s`
+          }, g);
+        }
+      }
+      if(season === 'winter'){
+        // Falling snow at three depths
+        for(let depth=0; depth<3; depth++){
+          const count = 30 + depth*10;
+          const speed = 2 + depth*2;
+          for(let i=0; i<count; i++){
+            const sx = randX();
+            const sy = rnd()*1080;
+            el('circle', {
+              cx: sx, cy: sy, r: 1 + depth*0.8,
+              fill: '#fff', class: 'snow',
+              style: `animation-delay:${rnd()*10}s; animation-duration:${8+depth*4}s`
+            }, g);
+          }
+        }
+      }
+    }
+
+    return g;
+  }
+
+  // Create a mask for a season group in a given layer
+  // The mask is a horizontal gradient that is opaque in the season's range
+  // and fades out over TRANSITION seconds at the edges.
+  function createSeasonMask(layer, season, width, id){
+    const seasonIndex = seasons.indexOf(season);
+    const seasonStart = seasonIndex * (width / 4);
+    const seasonEnd = seasonStart + width / 4;
+    const transWidth = (TRANSITION / LOOP) * width; // 2s worth of distance
+
+    // We need a gradient that goes from transparent to opaque to transparent
+    // over the season's range plus transitions.
+    // The gradient is defined in userSpaceOnUse coordinates spanning 0..width.
+    const grad = el('linearGradient', {
+      id: id,
+      gradientUnits: 'userSpaceOnUse',
+      x1: 0, y1: 0, x2: width, y2: 0
+    }, document.querySelector('defs'));
+
+    // Calculate stop offsets
+    // We want the mask to be 0 outside [seasonStart - transWidth/2, seasonEnd + transWidth/2]
+    // and 1 inside [seasonStart + transWidth/2, seasonEnd - transWidth/2]
+    // Actually, the transition is centered at the boundary.
+    // For spring (0-8s), the transition to summer is at 8s (boundary). So spring fades out from 7s to 9s.
+    // In terms of x: 7s = 7/32*width, 9s = 9/32*width.
+    // So spring mask: 0 until 7/32*width, 1 at 8/32*width? No, we want it to fade out.
+    // Let's define: spring is fully visible from 0 to 7s, then fades to 0 at 9s.
+    // Summer is 0 until 7s, fades to 1 at 9s, fully visible until 15s, fades to 0 at 17s, etc.
+    // This means each season's mask is 1 in the middle 6s of its 8s window, and fades over 2s at each edge.
+    // So for season i, the fully visible range is [i*8 + 1, i*8 + 7] seconds.
+    // The fade in is from [i*8 - 1, i*8 + 1], and fade out is from [i*8 + 7, i*8 + 9].
+    // In x coordinates: x = (t/32)*width.
+    const tStart = seasonIndex * SEASON_DUR;
+    const tEnd = tStart + SEASON_DUR;
+    const fadeInStart = tStart - TRANSITION/2;
+    const fadeInEnd = tStart + TRANSITION/2;
+    const fadeOutStart = tEnd - TRANSITION/2;
+    const fadeOutEnd = tEnd + TRANSITION/2;
+
+    // Convert to x
+    const xFadeInStart = (fadeInStart / LOOP) * width;
+    const xFadeInEnd = (fadeInEnd / LOOP) * width;
+    const xFadeOutStart = (fadeOutStart / LOOP) * width;
+    const xFadeOutEnd = (fadeOutEnd / LOOP) * width;
+
+    // Clamp to 0..width for the gradient stops
+    const stops = [];
+    // Before fade in: 0
+    if(xFadeInStart > 0){
+      stops.push({ offset: 0, color: 'black' });
+      stops.push({ offset: xFadeInStart/width, color: 'black' });
+    }
+    // Fade in
+    if(xFadeInStart >= 0 && xFadeInEnd <= width){
+      stops.push({ offset: xFadeInStart/width, color: 'black' });
+      stops.push({ offset: xFadeInEnd/width, color: 'white' });
+    }
+    // Fully visible
+    if(xFadeInEnd < xFadeOutStart){
+      stops.push({ offset: xFadeInEnd/width, color: 'white' });
+      stops.push({ offset: xFadeOutStart/width, color: 'white' });
+    }
+    // Fade out
+    if(xFadeOutStart >= 0 && xFadeOutEnd <= width){
+      stops.push({ offset: xFadeOutStart/width, color: 'white' });
+      stops.push({ offset: xFadeOutEnd/width, color: 'black' });
+    }
+    // After fade out: 0
+    if(xFadeOutEnd < width){
+      stops.push({ offset: xFadeOutEnd/width, color: 'black' });
+      stops.push({ offset: 1, color: 'black' });
+    }
+
+    // Remove duplicate offsets
+    const uniqueStops = [];
+    for(const s of stops){
+      if(uniqueStops.length === 0 || s.offset > uniqueStops[uniqueStops.length-1].offset + 0.0001){
+        uniqueStops.push(s);
+      }
+    }
+
+    for(const s of uniqueStops){
+      el('stop', { offset: s.offset, 'stop-color': s.color }, grad);
+    }
+
+    // Create mask
+    const mask = el('mask', {
+      id: 'mask_' + id,
+      maskUnits: 'userSpaceOnUse',
+      x: 0, y: 0, width: width, height: H
+    }, document.querySelector('defs'));
+    el('rect', { x: 0, y: 0, width: width, height: H, fill: `url(#${id})` }, mask);
+
+    return mask;
+  }
+
+  // Build all layers
+  for(const layerDef of layers){
+    const layerSpeed = layerDef.speed;
+    const stripWidth = layerSpeed * LOOP; // width for one 32s cycle
+    // We need two copies of the strip for seamless looping
+    const totalWidth = stripWidth * 2;
+
+    const layerGroup = el('g', { class: 'layer', id: 'layer_' + layerDef.name }, layersGroup);
+
+    // Create a group for the strip content (one cycle)
+    const stripGroup = el('g', { class: 'strip' }, layerGroup);
+
+    // For each season, create a group with the content and apply a mask
+    for(let i=0; i<4; i++){
+      const season = seasons[i];
+      const seasonGroup = createSeasonContent(layerDef, season, stripWidth, i*1000 + layerDef.z*100);
+      // Apply mask
+      const maskId = 'mask_' + layerDef.name + '_' + season;
+      const mask = createSeasonMask(layerDef, season, stripWidth, maskId);
+      seasonGroup.setAttribute('mask', `url(#${maskId})`);
+      // Position the season group at its x offset
+      const seasonStart = i * (stripWidth / 4);
+      seasonGroup.setAttribute('transform', `translate(${seasonStart},0)`);
+      stripGroup.appendChild(seasonGroup);
+    }
+
+    // Duplicate the strip for seamless looping
+    const stripClone = stripGroup.cloneNode(true);
+    stripClone.setAttribute('transform', `translate(${stripWidth},0)`);
+    layerGroup.appendChild(stripClone);
+
+    // Store layer info
+    layerObjects.push({
+      group: layerGroup,
+      speed: layerSpeed,
+      stripWidth: stripWidth
+    });
+  }
+
+  // Sky layer elements: stars, clouds (we already have clouds in the clouds layer, but we need stars for winter)
+  const starsGroup = document.getElementById('stars');
+  const rndStars = mulberry32(12345);
+  for(let i=0; i<60; i++){
+    const sx = rndStars() * W;
+    const sy = rndStars() * 500;
+    const r = 1 + rndStars() * 2;
+    el('circle', {
+      cx: sx, cy: sy, r: r, fill: '#fff',
+      class: 'star',
+      style: `animation-delay:${rndStars()*3}s; animation-duration:${2+rndStars()*2}s`
+    }, starsGroup);
+  }
+
+  // Clouds layer is already created as a parallax layer, but we also need some fixed clouds in the sky?
+  // The clouds layer will scroll slowly, which is fine.
+
+  // Rainbow group is already in the sky layer, animated by CSS.
+
+  // JS animation loop
+  function animate(now){
+    const elapsed = (now - startTime) / 1000;
+    currentTime = elapsed % LOOP;
+
+    // Update layer positions
+    for(const layer of layerObjects){
+      const offset = (currentTime / LOOP) * layer.stripWidth;
+      layer.group.setAttribute('transform', `translate(${-offset},0)`);
+    }
+
+    // Update sky colors and lighting
+    // Determine which season we are in and the blend factor
+    const seasonIndex = Math.floor(currentTime / SEASON_DUR) % 4;
+    const nextSeasonIndex = (seasonIndex + 1) % 4;
+    const seasonProgress = (currentTime % SEASON_DUR) / SEASON_DUR;
+    // Transition over the last 2s of each season (i.e., progress > 0.75)
+    let blend = 0;
+    if(seasonProgress > 0.75){
+      blend = (seasonProgress - 0.75) / 0.25;
+    }
+    // Also blend at the very start? The loop starts at spring, so no blend at start.
+    // But we need to blend from winter to spring at the end of the loop.
+    // At currentTime near 32, seasonIndex is 3 (winter), next is 0 (spring).
+    // The transition from winter to spring should happen at the end of winter.
+    // Our blend logic above handles the transition from seasonIndex to nextSeasonIndex.
+    // At currentTime = 30 (winter progress 0.75), blend starts.
+    // At currentTime = 32 (which wraps to 0), blend is 1, but we wrap to spring.
+    // To make it seamless, we need the blend to complete exactly at 32.
+    // At currentTime = 32, we wrap to 0, which is spring. The blend at 32 would be 1, meaning fully next season (spring).
+    // But at currentTime = 0, seasonIndex = 0 (spring), blend = 0. So there's a discontinuity.
+    // We need to handle the winter->spring transition specially.
+    // Actually, the loop is 32s. At t=32, it's the same as t=0. So the state at t=32 must equal t=0.
+    // At t=0, we are fully spring (blend=0, seasonIndex=0).
+    // At t=32, we should also be fully spring. So the winter->spring transition must complete before t=32.
+    // Let's define the transition from winter to spring to occur from t=30 to t=32.
+    // At t=30, winter is fully visible. At t=32, spring is fully visible.
+    // So at t=32, we are fully spring, which matches t=0.
+    // This means the transition is not centered at the boundary, but ends at the boundary.
+    // Similarly, spring->summer transition should occur from t=6 to t=8? Or t=7 to t=9?
+    // The requirement says "blend over about 2 seconds". It doesn't specify if it's before or after the boundary.
+    // To make the loop seamless, we need the state at t=32 to equal t=0.
+    // If we use a transition from t=30 to t=32 for winter->spring, then at t=32 we are fully spring.
+    // For spring->summer, we can use a transition from t=6 to t=8? Then at t=8 we are fully summer.
+    // But then the transition is entirely within the previous season's time. That's fine.
+    // Let's define: each season is fully visible for 6 seconds, then transitions to the next season over 2 seconds.
+    // So season i is fully visible from i*8 to i*8+6, then transitions to i+1 from i*8+6 to i*8+8.
+    // At t=0, spring is fully visible. At t=6, spring starts fading to summer. At t=8, summer is fully visible.
+    // At t=14, summer starts fading to autumn. At t=16, autumn is fully visible.
+    // At t=22, autumn starts fading to winter. At t=24, winter is fully visible.
+    // At t=30, winter starts fading to spring. At t=32, spring is fully visible.
+    // This is perfectly seamless: t=32 is spring fully visible, same as t=0.
+    // The transition is 2 seconds, as required.
+    // So we need to adjust the blend logic:
+    // For currentTime in [i*8, i*8+6], seasonIndex = i, blend = 0.
+    // For currentTime in [i*8+6, i*8+8], seasonIndex = i, nextSeasonIndex = i+1, blend = (currentTime - (i*8+6)) / 2.
+    // At currentTime = 32, it wraps to 0, which is spring fully visible (seasonIndex=0, blend=0). Perfect.
+    // Let's implement this.
+
+    let sIdx = Math.floor(currentTime / SEASON_DUR) % 4;
+    let blend = 0;
+    const seasonStart = sIdx * SEASON_DUR;
+    const seasonProgress = currentTime - seasonStart;
+    if(seasonProgress > SEASON_DUR - TRANSITION){
+      blend = (seasonProgress - (SEASON_DUR - TRANSITION)) / TRANSITION;
+    }
+    const nextIdx = (sIdx + 1) % 4;
+
+    const colorsA = seasonColors[seasons[sIdx]];
+    const colorsB = seasonColors[seasons[nextIdx]];
+
+    // Interpolate colors
+    function lerpColor(c1, c2, t){
+      // c1, c2 are hex strings
+      const r1 = parseInt(c1.substr(1,2), 16);
+      const g1 = parseInt(c1.substr(3,2), 16);
+      const b1 = parseInt(c1.substr(5,2), 16);
+      const r2 = parseInt(c2.substr(1,2), 16);
+      const g2 = parseInt(c2.substr(3,2), 16);
+      const b2 = parseInt(c2.substr(5,2), 16);
+      const r = Math.round(r1 + (r2 - r1) * t);
+      const g = Math.round(g1 + (g2 - g1) * t);
+      const b = Math.round(b1 + (b2 - b1) * t);
+      return `#${r.toString(16).padStart(2,'0')}${g.toString(16).padStart(2,'0')}${b.toString(16).padStart(2,'0')}`;
+    }
+
+    // Update sky gradient
+    const skyTop = lerpColor(colorsA.skyTop, colorsB.skyTop, blend);
+    const skyMid = lerpColor(colorsA.skyMid, colorsB.skyMid, blend);
+    const skyBot = lerpColor(colorsA.skyBot, colorsB.skyBot, blend);
+    const skyGrad = document.getElementById('skyGrad');
+    skyGrad.children[0].setAttribute('stop-color', skyTop);
+    skyGrad.children[1].setAttribute('stop-color', skyMid);
+    skyGrad.children[2].setAttribute('stop-color', skyBot);
+
+    // Update sun position and color
+    const sunX = colorsA.sunX + (colorsB.sunX - colorsA.sunX) * blend;
+    const sunY = colorsA.sunY + (colorsB.sunY - colorsA.sunY) * blend;
+    const sunColor = lerpColor(colorsA.sunColor, colorsB.sunColor, blend);
+    const sunGlow = lerpColor(colorsA.sunGlow, colorsB.sunGlow, blend);
+    const sun = document.getElementById('sun');
+    const sunCore = document.getElementById('sunCore');
+    sun.setAttribute('cx', sunX);
+    sun.setAttribute('cy', sunY);
+    sunCore.setAttribute('cx', sunX);
+    sunCore.setAttribute('cy', sunY);
+    sunCore.setAttribute('fill', sunColor);
+    // Update sun glow gradient
+    const sunGlowGrad = document.querySelector('#sunGlow stop:nth-child(2)');
+    if(sunGlowGrad) sunGlowGrad.setAttribute('stop-color', sunGlow);
+
+    // Update stars visibility (winter only)
+    const starOpacity = seasons[sIdx] === 'winter' ? 1 : (seasons[nextIdx] === 'winter' ? blend : 0);
+    starsGroup.setAttribute('opacity', starOpacity);
+
+    // Update rainbow visibility (spring only, after rain)
+    // The rainbow is animated by CSS, but we can also control its opacity here.
+    // Actually, the CSS animation handles the timing. We'll leave it.
+
+    // Update layer colors? The layers have their own colors baked in. We could apply a color overlay,
+    // but the seasonal masks already handle the transition. The sky/lighting overlay is separate.
+    // To make the light blend, we can add a full-screen overlay rect with the light color.
+    // Let's create a lighting overlay rect.
+    // We'll add it dynamically if not exists.
+    let lightOverlay = document.getElementById('lightOverlay');
+    if(!lightOverlay){
+      lightOverlay = el('rect', {
+        id: 'lightOverlay',
+        x: 0, y: 0, width: W, height: H,
+        fill: colorsA.light,
+        opacity: 1,
+        style: 'pointer-events:none'
+      }, document.getElementById('skyLayer'));
+    }
+    const lightColor = lerpColor(colorsA.light, colorsB.light, blend);
+    lightOverlay.setAttribute('fill', lightColor);
+
+    // Update cloud opacity? The clouds layer has its own opacity. We can adjust the whole clouds layer opacity.
+    // But it's already handled by the seasonal masks.
+
+    requestAnimationFrame(animate);
+  }
+
+  // Start animation
+  requestAnimationFrame(animate);
+
+})();
+</script>
+</body>
+</html>

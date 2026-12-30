@@ -1,0 +1,25 @@
+Create a cinematic black hole flyby that is drawn completely by a GPU shader, as one self-contained HTML file. It will be recorded full screen at 1920x1080 for a video.
+
+TECH
+- One HTML file with plain WebGL2 and your own GLSL ES 3.00 fragment shader on a full-screen triangle. No libraries and no downloads of any kind.
+- If a shader fails to compile, print the compile log on the page in readable text.
+- It should hold 60 frames per second on a modern graphics card at 1920x1080. Limit device pixel ratio to 1 and keep the light-path loop at 200 steps or fewer.
+
+WHAT TO DRAW
+- For every pixel, follow a ray of light through space in small steps and bend it toward the black hole at each step, stronger as it gets closer. The bending must create the look by itself: the black round shadow, the thin bright ring of light hugging it, and the back of the disk appearing arched over the top and under the bottom of the shadow.
+- A thin, wide disk of hot gas around the hole. White-hot at the inner edge, then gold, orange and deep red outside. Give it fine swirling streaks from layered noise that you compute in the shader. Inner gas orbits faster than outer gas, and the streaks must keep their detail over time instead of winding up into a smear.
+- The side of the disk turning toward the camera is brighter and slightly bluer. The side moving away is dimmer and redder.
+- A star field with stars of different sizes and colors plus a faint band of dusty galaxy. The stars and the band visibly warp and slide around the hole as the camera moves.
+
+CAMERA, automatic, a seamless 30 second loop
+- 0 to 8 seconds: far away, the hole is small and the disk is seen almost edge-on.
+- 8 to 18 seconds: a smooth push in and a rise above the disk, until the disk fills most of the frame.
+- 18 to 25 seconds: a low, fast skim just above the glowing disk, with the arch of light towering overhead.
+- 25 to 30 seconds: an easy pull back to the exact starting view.
+- Ease between all sections. No jumps, no camera path through the hole itself.
+
+FINISH
+- Film-style tone mapping, a soft glow around the brightest gas made inside the same shader, very light film grain, gentle vignette. Smooth gradients without visible bands. Deep true blacks inside the shadow.
+- No text or buttons on screen. Resize correctly with the window.
+
+Check your GLSL carefully before you answer: every variable declared, float and int types matched, no reserved words, all loops with constant limits. Reply with the complete HTML file only.
